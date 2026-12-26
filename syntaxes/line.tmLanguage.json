@@ -1,0 +1,12 @@
+{
+  "scopeName": "typst-doc-comments.line",
+  "comment": "Many grammars match a line comment as a whole, where nothing can be injected. This claims lines with inline math first; the inline grammar then applies.",
+  "injectionSelector": "L:source -comment -string, L:text -comment -string",
+  "patterns": [
+    {
+      "name": "comment.line.typst-doc",
+      "begin": "^(?=\\s*(?:\\/\\/|--(?=[\\s\\-|^\\[])|#(?=[\\s#!:|])|;(?=[\\s;])|%(?=[\\s%!])|'(?=[\\s'])|!(?=[\\s!<>])).*(?<!`)`\\$[^`]*[^`\\s$][^`]*\\$`(?!`))",
+      "end": "$"
+    }
+  ]
+}

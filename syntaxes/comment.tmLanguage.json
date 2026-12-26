@@ -1,0 +1,71 @@
+{
+  "scopeName": "typst-doc-comments.comment",
+  "injectionSelector": "L:source -string, L:text -string",
+  "patterns": [
+    {
+      "name": "comment.block.documentation.typst-doc",
+      "begin": "(?:^|\\G)([\\s/!*#\\-;%']*?)(\\s*)(`{3,})\\s*(typst_render)(?=[\\s,{]|$)[^`]*$",
+      "beginCaptures": {
+        "4": {
+          "name": "entity.name.type.typst-doc"
+        }
+      },
+      "while": "(?:^|\\G)\\1(?:\\2|\\s*$)(?!\\s*`{3,}\\s*$)(?!.*(?:\\*/|\"\"\"|'''))",
+      "patterns": [
+        {
+          "include": "#lineStart"
+        },
+        {
+          "include": "#math"
+        },
+        {
+          "include": "source.typst#markup"
+        }
+      ]
+    }
+  ],
+  "repository": {
+    "lineStart": {
+      "comment": "Tinymist's grammar expects these at the very start of a line, not after a comment marker.",
+      "patterns": [
+        {
+          "name": "markup.heading.typst",
+          "begin": "\\G\\s*(=+)\\s+",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.heading.typst"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#math"
+            },
+            {
+              "include": "source.typst#markup"
+            }
+          ]
+        },
+        {
+          "name": "punctuation.definition.list.unnumbered.typst",
+          "match": "\\G\\s*-\\s+"
+        },
+        {
+          "name": "punctuation.definition.list.numbered.typst",
+          "match": "\\G\\s*(?:[0-9]+\\.|\\+)\\s+"
+        }
+      ]
+    },
+    "math": {
+      "comment": "Tinymist's grammar leaves letters, digits and operators in math unstyled, which in a comment would look like plain text.",
+      "name": "markup.math.typst variable.other.typst-doc",
+      "begin": "\\$",
+      "end": "\\$",
+      "patterns": [
+        {
+          "include": "source.typst#math"
+        }
+      ]
+    }
+  }
+}

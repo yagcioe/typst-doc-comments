@@ -1,0 +1,28 @@
+{
+  "scopeName": "typst-doc-comments.inline",
+  "injectionSelector": "L:comment -comment.block.documentation.typst-doc, L:string.quoted.docstring",
+  "patterns": [
+    {
+      "begin": "(?<!`)`(?=\\$[^`]*[^`\\s$][^`]*\\$`(?!`))",
+      "end": "`|$",
+      "patterns": [
+        {
+          "include": "#math"
+        }
+      ]
+    }
+  ],
+  "repository": {
+    "math": {
+      "comment": "Tinymist's grammar leaves letters, digits and operators in math unstyled, which in a comment would look like plain text.",
+      "name": "markup.math.typst variable.other.typst-doc",
+      "begin": "\\$",
+      "end": "\\$",
+      "patterns": [
+        {
+          "include": "source.typst#math"
+        }
+      ]
+    }
+  }
+}

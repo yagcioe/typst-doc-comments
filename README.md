@@ -1,0 +1,87 @@
+# Typst Doc Comments
+
+Write math and markup in doc comments with [Typst](https://typst.app), and see it rendered on hover.
+
+![Hover over a Rust function, showing its doc comment with rendered formulas](images/hover.png)
+
+- **Rendered on hover**, over the snippet itself or any use of the documented symbol. In Rust and Python, the images appear right in the normal hover; in other languages, in a section below or above it.
+- **Any programming language** with line comments, block comments or docstrings.
+- **Completion, parameter hints and highlighting** inside comments, with the Tinymist extension.
+
+![Suggestions for math symbols inside a doc comment](images/suggest.png)
+
+## Getting started
+
+1. Install the [Typst CLI](https://typst.app/open-source/) and restart VS Code. If `typst` is not on your PATH, set `typstDocComments.typstPath`.
+2. Optionally, install [Tinymist](https://marketplace.visualstudio.com/items?itemName=myriad-dreamin.tinymist) for completion and highlighting.
+3. Write `` `$x^2$` `` in a doc comment and hover over it.
+
+## Syntax
+
+````rust
+/// Area of a circle, `$ A = pi r^2 $`.
+///
+/// ```typst_render
+/// *Any* Typst markup, such as display math:
+/// $ A = integral_0^r 2 pi rho dif rho $
+/// ```
+````
+
+| Syntax | Content |
+| --- | --- |
+| ```` ```typst_render ```` | Any Typst markup |
+| `` `$ ... $` `` | Inline math, always in backticks |
+
+Other fences, including ```` ```typst ````, stay source code.
+
+Every line of a fenced block must start with the same comment prefix as its opening line. Blank lines may omit trailing spaces.
+
+## Suggestions and highlighting
+
+With the [Tinymist](https://marketplace.visualstudio.com/items?itemName=myriad-dreamin.tinymist) extension installed, ```` ```typst_render ```` blocks get completion, parameter hints and documentation on hover. Definitions from the preamble are included. The code and inline math are also highlighted, using Tinymist's grammar and the colors of your theme.
+
+Highlighting has to be registered for each language and covers about 60 common ones, see `injectTo` in `package.json`.
+
+Language servers that color comments themselves hide this highlighting. For rust-analyzer, the extension therefore changes the default of `rust-analyzer.semanticHighlighting.comments.enable` to `false`; if you set it to `true` yourself, your value wins.
+
+Suggestions open after characters such as `#`, `(` or `.` and at the second letter of a word; Ctrl+Space opens them anywhere. The block must already have its closing fence. Inline math has no suggestions.
+
+This uses the server that comes with Tinymist, in a process of its own that starts when you open a file with such a block and is ready after a few seconds. Of Tinymist's settings, only `tinymist.serverPath` in the user settings applies.
+
+## Language notes
+
+- **Rust:** Always give fences a language. rustdoc treats unmarked fences as doctests.
+- **Python:** Use raw docstrings (`r"""..."""`), because Typst uses `\`. Inline math in docstrings is shown when hovering over the symbol, not over the docstring itself.
+
+## Settings
+
+| Setting | Default | |
+| --- | --- | --- |
+| `typstDocComments.typstPath` | `typst` | Typst executable. Cannot be set by a workspace. |
+| `typstDocComments.preamble` | empty | Code placed before every snippet, such as shared `#let` definitions |
+| `typstDocComments.textSize` | `11` | Text size in points |
+| `typstDocComments.excludeLanguages` | `["markdown", "typst"]` | Languages without Typst hovers |
+
+## Limitations
+
+- Snippets cannot read project files. They can import packages from Typst Universe, which the CLI downloads on first use.
+- A snippet must fit on one page: `#pagebreak()` is an error.
+- In Rust (rust-analyzer) and Python (Pylance), the images appear within the language server's own hover. VS Code offers no general way to do this, so in other languages the rendered comment is a separate section next to the original one. The same happens if an update of those extensions breaks the integration.
+- `cargo doc`, Sphinx and JSDoc output show the Typst source.
+- The rendered comment is treated as Markdown. Tags such as `@param` and reStructuredText are shown as written.
+- Hovers are not available in untrusted or virtual workspaces.
+- Rust's `#[doc = "..."]` is not supported when hovering over the attribute itself.
+
+## Development
+
+There is no build step and there are no runtime dependencies.
+
+```sh
+npm test                  # unit tests; TYPST_PATH overrides the CLI, TINYMIST_PATH enables the server tests
+npm run test:integration  # in a real VS Code; set VSCODE_PATH, see test/integration/run.js
+npm run package           # creates the .vsix
+```
+
+## License
+
+[MIT](LICENSE). This project is not affiliated with Typst or Tinymist.
