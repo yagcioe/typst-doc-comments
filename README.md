@@ -82,6 +82,14 @@ npm run test:integration  # in a real VS Code; set VSCODE_PATH, see test/integra
 npm run package           # creates the .vsix
 ```
 
+### Releasing
+
+1. Add a section such as `## 0.7.0` to `CHANGELOG.md` and commit it.
+2. Run `npm version minor` (or `patch`), which raises the version, commits it and creates the tag.
+3. Run `git push --follow-tags`.
+
+GitHub Actions then runs the tests, publishes the extension to the Marketplace and creates a GitHub release. It signs in through a trusted publishing policy of the Marketplace publisher for `release.yml`, so there is no token to renew.
+
 ## License
 
 [MIT](LICENSE). This project is not affiliated with Typst or Tinymist.
