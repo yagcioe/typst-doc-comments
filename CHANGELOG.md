@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- New icon.
+
 ## 0.6.0
 
 First public release.

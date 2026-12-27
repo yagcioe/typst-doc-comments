@@ -2,7 +2,7 @@
   "name": "typst-doc-comments",
   "displayName": "Typst Doc Comments",
   "description": "Write math and markup in doc comments with Typst and see it rendered on hover. Works in Rust, Python and most other languages.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "yagcioe",
   "private": true,
   "license": "MIT",
