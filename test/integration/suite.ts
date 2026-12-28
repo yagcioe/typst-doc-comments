@@ -49,7 +49,8 @@ const general: Tests = {
     });
     await vscode.window.showTextDocument(document);
     const block = new vscode.Position(4, 5);
-    const inline = new vscode.Position(1, 12);
+    // The documentation of `a`, with the inline formula first.
+    const symbol = new vscode.Position(7, 4);
     const shown = async (position: vscode.Position) => (await until(async () => {
       const r = ours(await hover(document.uri, position));
       return r.length && r.join();
@@ -61,13 +62,19 @@ const general: Tests = {
       await vscode.commands.executeCommand('liveShareStub.setRole', 0);
       const local = await shown(block);
       assert.match(local, new RegExp(`${IMAGE}file:`), 'a larger image is a file when not hosting');
-      assert.doesNotMatch(svg(await shown(inline)), background);
+      const localInline = await shown(symbol);
+      assert.doesNotMatch(svg(localInline), background);
+      assert.match(localInline, /<img src="data:/, 'within a line, an HTML image centered on the baseline');
 
       await vscode.commands.executeCommand('liveShareStub.setRole', 1);
       const hosted = await shown(block);
       assert.match(hosted, new RegExp(`${IMAGE}data:`), 'guests cannot read files on the host');
       assert.match(svg(hosted), background);
-      assert.match(svg(await shown(inline)), background);
+      const hostedInline = await shown(symbol);
+      assert.match(svg(hostedInline), background);
+      // Live Share forwards hovers without their HTML.
+      assert.match(hostedInline, /!\[Typst: [^\]]*\]\(data:/);
+      assert.doesNotMatch(hostedInline, /<img/);
     } finally {
       await vscode.commands.executeCommand('liveShareStub.setRole', 0);
     }

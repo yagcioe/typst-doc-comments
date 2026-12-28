@@ -77,6 +77,7 @@ In a Live Share session, install the extension and the Typst CLI on the host. Gu
 
 - The images are rendered in the host's theme. While the host shares a session, every image brings the host's background, so that guests with another theme can read it. `typstDocComments.background` set to `transparent` turns this off.
 - While the host shares a session, images are embedded in hovers up to the size VS Code allows, since guests cannot load files on the host. Guests see the Typst source in place of larger images, such as a 24 × 24 matrix.
+- Live Share passes hovers to guests without HTML. While the host shares a session, formulas within a line are therefore plain images, whose lowest part sits on the baseline, as before Typst 0.11.
 
 ## Commands
 

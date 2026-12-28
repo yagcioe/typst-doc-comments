@@ -139,14 +139,15 @@ class Renderer {
     // When rendering is manual, not even `typst --version` runs before the command.
     const version = compiles ? await typstVersion(typstPath, this.root) : knownVersion(typstPath);
     if (!compiles && !version) throw new NotRendered();
+    const hosting = await this.liveShare.hostingNow();
     const source = buildSource(snippet, {
       textSize: settings.textSize,
       textColor: textColor(),
-      background: settings.background === 'opaque' || (settings.background === 'auto' && await this.liveShare.hostingNow())
-        ? backgroundColor()
-        : undefined,
+      background: settings.background === 'opaque' || (settings.background === 'auto' && hosting) ? backgroundColor() : undefined,
       preamble: settings.preamble,
       inline,
+      // Live Share forwards hovers without their HTML, so guests get Markdown images, which sit on the baseline.
+      center: !hosting,
       version,
       fonts: fonts(settings),
     });
@@ -398,7 +399,7 @@ function unique(docs: string[][]): string[][] {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const liveShare = new LiveShare(context.extension.id);
+  const liveShare = new LiveShare(context.extensionPath);
   const renderer = new Renderer(context.globalStorageUri.fsPath, liveShare);
   void renderer.cleanUp();
   const intellisense = new Intellisense(renderer.root, context.globalState);

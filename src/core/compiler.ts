@@ -17,6 +17,11 @@ export interface Style {
   preamble: string;
   /** Crop tightly, for use within a line of text. */
   inline?: boolean | undefined;
+  /**
+   * Whether an inline image reaches as far below its baseline as above it, for
+   * an HTML image whose middle sits on the baseline. Default true.
+   */
+  center?: boolean | undefined;
   /** The version of the Typst CLI, if known. Newer versions support more elements. */
   version?: Version | undefined;
   /** Font families for text and for code, most preferred first. Typst's own fonts follow. */
@@ -75,7 +80,7 @@ export function buildSource(snippet: { code: string }, style: Style): Source {
   // size. Blocks get a margin in em, which also follows a size set at the start
   // of the snippet. Inline images are cropped tightly, so lines must fit glyphs.
   // Measuring needs context, from Typst 0.11.
-  const centered = style.inline === true && atLeast(style.version, 0, 11);
+  const centered = style.inline === true && style.center !== false && atLeast(style.version, 0, 11);
   const page = centered
     ? 'margin: (x: 1pt, y: 1pt)'
     : style.inline

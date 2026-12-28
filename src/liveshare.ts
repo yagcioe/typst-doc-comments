@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import * as path from 'node:path';
+import * as vm from 'node:vm';
 
 /**
  * Whether this window hosts a Live Share session. Guests receive the host's
@@ -17,7 +19,20 @@ interface LiveShareApi {
   readonly onDidChangeSession: vscode.Event<{ readonly session: { readonly role: number } }>;
 }
 interface LiveShareExports {
-  getApi(version: string, callingExtensionId?: string): Promise<LiveShareApi | null>;
+  getApi(version: string): Promise<LiveShareApi | null>;
+}
+
+/**
+ * Calls getApi from a script that counts as a file in the extension's root.
+ * Live Share finds the calling extension by the file in the stack frame
+ * below getApi: the package.json next to that file or one folder above. It
+ * ignores the extension ID passed along, and the compiled files are in
+ * out/src, two folders below.
+ */
+function apiCaller(extensionPath: string): (exports: LiveShareExports, version: string) => Promise<LiveShareApi | null> {
+  return vm.runInThisContext('(function getLiveShareApi(exports, version) { return exports.getApi(version); })', {
+    filename: path.join(extensionPath, 'liveshare-api.js'),
+  }) as (exports: LiveShareExports, version: string) => Promise<LiveShareApi | null>;
 }
 
 export class LiveShare implements vscode.Disposable {
@@ -28,7 +43,12 @@ export class LiveShare implements vscode.Disposable {
   /** Fires with the new value when the window starts or stops hosting. */
   readonly onDidChangeHosting = this.changed.event;
 
-  constructor(private readonly callingExtensionId: string) {}
+  private readonly getApi: ReturnType<typeof apiCaller>;
+
+  /** @param extensionPath the folder of this extension, with its package.json */
+  constructor(extensionPath: string) {
+    this.getApi = apiCaller(extensionPath);
+  }
 
   /**
    * Whether a session is hosted. Live Share is not activated for this; until
@@ -50,7 +70,7 @@ export class LiveShare implements vscode.Disposable {
     if (this.api) return;
     const extension = vscode.extensions.getExtension<LiveShareExports>(EXTENSION_ID);
     if (!extension?.isActive) return;
-    this.api = Promise.resolve(extension.exports.getApi(API_VERSION, this.callingExtensionId)).catch(() => null);
+    this.api = Promise.resolve(this.getApi(extension.exports, API_VERSION)).catch(() => null);
     void this.api.then((api) => {
       if (!api) return;
       this.update(api.session.role);

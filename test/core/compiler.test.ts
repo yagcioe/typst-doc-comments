@@ -133,7 +133,7 @@ test('inline images are centered on the baseline from Typst 0.11, after the prea
   assert.match(lines[centered.snippetStart - 1] ?? '', /#show: body => context/);
   assert.equal(lines[centered.preambleStart], '#set page(margin: 0pt)');
   assert.doesNotMatch(centered.source, /leading: 0pt/);
-  for (const other of [{ ...style, version: [0, 10] as const }, { ...style }, { ...style, inline: false, version: [0, 13] as const }]) {
+  for (const other of [{ ...style, version: [0, 10] as const }, { ...style }, { ...style, inline: false, version: [0, 13] as const }, { ...style, center: false, version: [0, 13] as const }]) {
     const source = buildSource({ code: '$a_i$' }, other);
     assert.equal(source.centered, false);
     assert.doesNotMatch(source.source, /#show: body/);

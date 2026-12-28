@@ -4,6 +4,7 @@
 
 - Live Share: while you host a session, images bring the background of your theme, so that guests with another theme can read them (#3). `typstDocComments.background` is now `auto` by default; `transparent` turns this off.
 - Live Share: while you host a session, images are embedded in hovers up to the size VS Code allows, since guests cannot load files on the host (#2). Larger images show their Typst source to guests.
+- Live Share: hosting is now detected; before, Live Share did not answer the extension, so neither of the two points above took effect. While hosting, formulas within a line are plain Markdown images again, since Live Share forwards hovers to guests without their HTML (#2).
 - Images are about half as large, with short ids and the common glyph color set once, so that more of them fit in a hover.
 - Highlighting: text in content within math, such as `$#[word]$` or `$#text(red)[word]$`, has the normal text color instead of the color of math variables.
 - Text within formulas, such as `$"if" x$` or `$#[word]$`, has the font of the text around it. Variables, numbers and operators such as `sin` keep the math font.
