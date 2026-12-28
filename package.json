@@ -393,14 +393,16 @@
         "typstDocComments.background": {
           "type": "string",
           "enum": [
+            "auto",
             "transparent",
             "opaque"
           ],
           "enumDescriptions": [
+            "Transparent, except while hosting a Live Share session: then images have the background of the current theme, so that guests with another theme can read them.",
             "Images take the background of the hover.",
-            "Images have the background of the current theme, so that they stay readable on other backgrounds, such as for Live Share guests with another theme."
+            "Images have the background of the current theme, so that they stay readable on other backgrounds."
           ],
-          "default": "transparent",
+          "default": "auto",
           "scope": "window",
           "description": "Background of rendered images."
         },

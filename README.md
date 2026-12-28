@@ -64,7 +64,7 @@ This uses the server that comes with Tinymist, in a process of its own that star
 | `typstDocComments.textSize` | `11` | Text size in points |
 | `typstDocComments.excludeLanguages` | `["markdown", "typst"]` | Languages without Typst hovers |
 | `typstDocComments.fontFamily` | empty | Font of text, as a list like `Arial, Noto Sans`. Empty for the font of VS Code's hovers. Code uses `editor.fontFamily`, math Typst's math font. A font set in the preamble wins |
-| `typstDocComments.background` | `transparent` | `opaque`: images have the background of your theme, so that they stay readable on other backgrounds |
+| `typstDocComments.background` | `auto` | `opaque`: images have the background of your theme, so that they stay readable on other backgrounds. `auto` does so while you host a Live Share session. `transparent`: never |
 | `typstDocComments.rendering` | `automatic` | `manual`: hovers show the documentation as written, with a link to render it. User settings only. |
 
 ## Manual rendering
@@ -75,8 +75,8 @@ By default, hovering renders snippets with the Typst CLI, which downloads packag
 
 In a Live Share session, install the extension and the Typst CLI on the host. Guests then see the host's hovers, including the images; their own copy of the extension stays inactive, because the shared files are not local to them.
 
-- The images are rendered in the host's theme. If guests use a theme with another background, set `typstDocComments.background` to `opaque` on the host, so that every image brings its own background.
-- Large images are files on the host, which guests may not be able to load. They then see the Typst source instead.
+- The images are rendered in the host's theme. While the host shares a session, every image brings the host's background, so that guests with another theme can read it. `typstDocComments.background` set to `transparent` turns this off.
+- While the host shares a session, images are embedded in hovers up to the size VS Code allows, since guests cannot load files on the host. Guests see the Typst source in place of larger images, such as a 24 × 24 matrix.
 
 ## Commands
 

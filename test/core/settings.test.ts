@@ -57,3 +57,11 @@ test('a font family that is not a string falls back to VS Code\'s font', () => {
   assert.equal(settings.fontFamily, '');
   assert.match(problems[0], /"typstDocComments\.fontFamily" must be a string/);
 });
+
+test('the background is auto by default, and auto is valid', () => {
+  assert.equal(validate({}).settings.background, 'auto');
+  assert.equal(validate({ background: 'auto' }).settings.background, 'auto');
+  const { settings, problems } = validate({ background: 'dark' });
+  assert.equal(settings.background, 'auto');
+  assert.match(problems[0], /"auto", "transparent" or "opaque"/);
+});

@@ -7,7 +7,8 @@ import { TypstError, buildSource, compile, hash, knownVersion, typstVersion } fr
 import { PromiseCache } from './core/cache';
 import { interfaceFonts, parseFontFamilies } from './core/fonts';
 import { centeredImage, htmlSafe, markdownImage } from './core/markdown';
-import { cropToInk } from './core/svg';
+import { cropToInk, minifySvg } from './core/svg';
+import { LiveShare } from './liveshare';
 import { Cancelled, JobQueue } from './core/queue';
 import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
@@ -15,11 +16,15 @@ import { HoverIntegration } from './integration';
 
 /**
  * A rendered snippet. A small one is kept in memory and written to a file only
- * when a hover has no room left for it; a large one is written at once.
+ * when a hover has no room left for it; a large one is written at once. Up to
+ * a size that fits in a hover, it stays in memory too, for Live Share guests,
+ * who cannot read the host's files.
  */
 interface Image {
   key: string;
-  /** Data URI of a small image. */
+  /** Size of the SVG in bytes. */
+  size: number;
+  /** Data URI, unless the image is too large for a hover. */
   data?: string | undefined;
   /** URI of the image file, once it has been written. */
   file?: Promise<string> | undefined;
@@ -50,11 +55,17 @@ interface RenderedDoc {
 class NotRendered extends Error {}
 
 const CACHE_SIZE = 200;
-// VS Code cuts hover Markdown at about 100,000 characters.
+/** Images up to this size in bytes are embedded in hovers, the larger ones written to files. */
 const MAX_INLINE_SVG = 20_000;
 /** Room around the drawing of a block image, in pt, so that its edges are not cut when scaled. */
 const CROP_MARGIN = 1;
 const MAX_INLINE_TOTAL = 60_000;
+/**
+ * While hosting a Live Share session, images are embedded up to this many
+ * characters in a hover, so that guests can see them. VS Code cuts hover
+ * Markdown at 100,000 characters, which leaves room for the text.
+ */
+const MAX_HOSTED_TOTAL = 90_000;
 const MAX_IMAGE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // Typst uses several threads itself.
 const MAX_COMPILERS = Math.max(2, Math.min(4, Math.floor(os.availableParallelism() / 2)));
@@ -66,7 +77,7 @@ class Renderer {
   private readonly cache = new PromiseCache<Image>(CACHE_SIZE);
   private readonly queue = new JobQueue(MAX_COMPILERS);
 
-  constructor(storage: string) {
+  constructor(storage: string, private readonly liveShare: LiveShare) {
     this.root = path.join(storage, 'root');
     this.images = path.join(storage, 'images');
   }
@@ -76,7 +87,8 @@ class Renderer {
     const markdown = new vscode.MarkdownString();
     try {
       const image = await this.image(snippet, settings, false, options);
-      markdown.appendMarkdown(markdownImage(altText(snippet.code), image.data ?? await this.file(image)));
+      const budget = { left: this.liveShare.isHosting ? MAX_HOSTED_TOTAL : MAX_INLINE_TOTAL };
+      markdown.appendMarkdown(markdownImage(altText(snippet.code), await this.source(image, budget)));
     } catch (error) {
       if (error instanceof NotRendered) return undefined;
       markdown.appendCodeblock(errorText(error), 'text');
@@ -93,7 +105,7 @@ class Renderer {
     const images = await Promise.all(snippets.map((snippet) =>
       this.image(snippet, settings, snippet.inline, options).catch((error: unknown) => ({ error }))
     ));
-    let budget = MAX_INLINE_TOTAL;
+    const budget = { left: this.liveShare.isHosting ? MAX_HOSTED_TOTAL : MAX_INLINE_TOTAL };
     let missing = 0;
     let html = false;
     const replacements = await Promise.all(images.map(async (image, i) => {
@@ -104,9 +116,7 @@ class Renderer {
         }
         return `\`${errorText(image.error).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
       }
-      let src = image.data;
-      if (src && src.length <= budget) budget -= src.length;
-      else src = await this.file(image);
+      const src = await this.source(image, budget);
       const alt = altText(snippets[i].code);
       if (!image.centered) return markdownImage(alt, src);
       html = true;
@@ -132,7 +142,9 @@ class Renderer {
     const source = buildSource(snippet, {
       textSize: settings.textSize,
       textColor: textColor(),
-      background: settings.background === 'opaque' ? backgroundColor() : undefined,
+      background: settings.background === 'opaque' || (settings.background === 'auto' && await this.liveShare.hostingNow())
+        ? backgroundColor()
+        : undefined,
       preamble: settings.preamble,
       inline,
       version,
@@ -144,10 +156,15 @@ class Renderer {
       const image = this.cache.get(key, () => this.queue.add(key, async () => {
         const compiled = await compile(typstPath, source, this.root);
         // Inline images keep their page, which centers them on the baseline.
-        const svg = inline ? compiled : cropToInk(compiled, CROP_MARGIN);
-        const { centered } = source;
-        if (svg.length <= MAX_INLINE_SVG) return { key, centered, data: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` };
-        return { key, centered, file: this.write(key, svg) };
+        const svg = minifySvg(inline ? compiled : cropToInk(compiled, CROP_MARGIN));
+        const data = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+        return {
+          key,
+          size: svg.length,
+          centered: source.centered,
+          data: data.length <= MAX_HOSTED_TOTAL ? data : undefined,
+          file: svg.length > MAX_INLINE_SVG ? this.write(key, svg) : undefined,
+        };
       }));
       this.queue.hold(key, token);
       try {
@@ -157,6 +174,18 @@ class Renderer {
         if (!(error instanceof Cancelled) || token?.isCancellationRequested || attempt > 0) throw error;
       }
     }
+  }
+
+  /**
+   * The source of an image in a hover: its data while the hover has room,
+   * else its file. While hosting Live Share, larger images are embedded too.
+   */
+  private async source(image: Image, budget: { left: number }): Promise<string> {
+    const { data } = image;
+    const fits = data !== undefined && data.length <= budget.left && (this.liveShare.isHosting || image.size <= MAX_INLINE_SVG);
+    if (!fits) return this.file(image);
+    budget.left -= data.length;
+    return data;
   }
 
   /** The file URI of an image, writing the file if needed. */
@@ -369,7 +398,8 @@ function unique(docs: string[][]): string[][] {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const renderer = new Renderer(context.globalStorageUri.fsPath);
+  const liveShare = new LiveShare(context.extension.id);
+  const renderer = new Renderer(context.globalStorageUri.fsPath, liveShare);
   void renderer.cleanUp();
   const intellisense = new Intellisense(renderer.root, context.globalState);
   const integration = new HoverIntegration(
@@ -381,6 +411,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const selector = [{ scheme: 'file' }, { scheme: 'untitled' }];
   const hovers = new TypstHoverProvider(renderer, intellisense, integration);
   context.subscriptions.push(
+    liveShare,
     intellisense,
     integration,
     vscode.languages.registerHoverProvider(selector, hovers),

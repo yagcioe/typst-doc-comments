@@ -45,6 +45,8 @@ const result = spawnSync(exe, [
   `--user-data-dir=${profile}`,
   `--extensions-dir=${process.env.VSCODE_EXTENSIONS_DIR || path.join(profile, 'extensions')}`,
   `--extensionDevelopmentPath=${repo}`,
+  // Stands in for Live Share, so that tests can host a session.
+  `--extensionDevelopmentPath=${path.join(repo, 'test/integration/liveshare-stub')}`,
   `--extensionTestsPath=${path.join(__dirname, 'suite.js')}`,
   `--remote-debugging-port=${port}`,
   '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--new-window',

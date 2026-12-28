@@ -220,3 +220,44 @@ export function cropToInk(svg: string, margin: number): string {
     `viewBox="${x} ${y} ${w} ${h}" width="${w}pt" height="${h}pt"`
   );
 }
+
+/** A short name for the nth id: a, b, …, z, aa, ab, … */
+function shortId(n: number): string {
+  let id = '';
+  do {
+    id = String.fromCharCode(97 + (n % 26)) + id;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return id;
+}
+
+/**
+ * The SVG from Typst, smaller and drawn the same, so that more images fit in
+ * a hover: ids are short, the most common glyph color is set once, default
+ * attributes are left out and numbers have six significant digits, which
+ * at the size of a hover is far below a pixel. Images such as a large
+ * matrix are mostly glyphs.
+ */
+export function minifySvg(svg: string): string {
+  const ids = new Map<string, string>();
+  for (const [, id] of svg.matchAll(/\bid="([^"]+)"/g)) if (!ids.has(id)) ids.set(id, shortId(ids.size));
+  let result = svg
+    .replace(/\bid="([^"]+)"/g, (_, id: string) => `id="${ids.get(id)}"`)
+    .replace(/(href="#|url\(#)([^")]+)/g, (match, prefix: string, id: string) => (ids.has(id) ? prefix + ids.get(id)! : match))
+    .replace(/ fill-rule="nonzero"/g, '')
+    .replace(/(<use\b[^>]*?) x="0"/g, '$1')
+    .replace(/(<use\b[^>]*?) y="0"/g, '$1')
+    // Six significant digits, so that small factors such as a scale stay exact. Data URIs have no dots.
+    .replace(/-?\d+\.\d{4,}/g, (n) => String(Number(Number(n).toPrecision(6))));
+
+  // Glyphs inherit the fill of the root, unless they have their own.
+  const fills = new Map<string, number>();
+  for (const [, fill] of result.matchAll(/<use\b[^>]*? fill="(#[0-9a-fA-F]{3,8})"/g)) fills.set(fill, (fills.get(fill) ?? 0) + 1);
+  const common = [...fills].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (common && !/^<svg\b[^>]*\bfill=/.test(result)) {
+    result = result
+      .replace(new RegExp(`(<use\\b[^>]*?) fill="${common}"`, 'g'), '$1')
+      .replace(/^<svg\b/, `<svg fill="${common}"`);
+  }
+  return result;
+}

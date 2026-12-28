@@ -1,0 +1,13 @@
+{
+  "name": "vsliveshare",
+  "publisher": "ms-vsliveshare",
+  "displayName": "Live Share stand-in for tests",
+  "description": "Has the ID of Live Share and reports a session role set by a command, so that tests can host a session without Live Share.",
+  "version": "0.0.1",
+  "engines": { "vscode": "^1.85.0" },
+  "activationEvents": ["*"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [{ "command": "liveShareStub.setRole", "title": "Live Share stand-in: set role" }]
+  }
+}

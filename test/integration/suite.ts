@@ -41,6 +41,37 @@ const general: Tests = {
     assert.equal(colors.inlineword.text, colors.plainword.text);
     assert.notEqual(colors.mathvar.text, colors.inlineword.text);
   },
+  async 'while hosting Live Share, images bring a background and are embedded up to the hover limit'() {
+    // A matrix of about 40 KB, larger than images embedded otherwise, and an inline formula.
+    const document = await vscode.workspace.openTextDocument({
+      language: 'javascript',
+      content: '/**\n * Inline `$x^2$`.\n * ```typst_render\n * #let n = 6\n * $ #math.mat(..range(n).map(i => range(n).map(j => $a_(#i #j) + sqrt(#str(i * j))$))) $\n * ```\n */\nlet a = 1;',
+    });
+    await vscode.window.showTextDocument(document);
+    const block = new vscode.Position(4, 5);
+    const inline = new vscode.Position(1, 12);
+    const shown = async (position: vscode.Position) => (await until(async () => {
+      const r = ours(await hover(document.uri, position));
+      return r.length && r.join();
+    })) || '';
+    const svg = (markdown: string) => Buffer.from(/data:image\/svg\+xml;base64,([^)"]*)/.exec(markdown)?.[1] ?? '', 'base64').toString();
+    // The background is a rectangle the size of the page, in the theme's color.
+    const background = /<path fill="#1f1f1f" d="M 0 0v/;
+    try {
+      await vscode.commands.executeCommand('liveShareStub.setRole', 0);
+      const local = await shown(block);
+      assert.match(local, new RegExp(`${IMAGE}file:`), 'a larger image is a file when not hosting');
+      assert.doesNotMatch(svg(await shown(inline)), background);
+
+      await vscode.commands.executeCommand('liveShareStub.setRole', 1);
+      const hosted = await shown(block);
+      assert.match(hosted, new RegExp(`${IMAGE}data:`), 'guests cannot read files on the host');
+      assert.match(svg(hosted), background);
+      assert.match(svg(await shown(inline)), background);
+    } finally {
+      await vscode.commands.executeCommand('liveShareStub.setRole', 0);
+    }
+  },
   async 'manual rendering: hovers offer a link, the command renders'() {
     const config = vscode.workspace.getConfiguration('typstDocComments');
     await config.update('rendering', 'manual', vscode.ConfigurationTarget.Global);
