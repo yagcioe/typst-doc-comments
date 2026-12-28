@@ -1,9 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-- Live Share: while you host a session, images are embedded in hovers up to the size VS Code allows, since guests cannot load files on the host (#2). Larger images show their Typst source to guests.
-- Live Share: hosting is now detected; before, Live Share did not answer the extension, so the point above did not take effect. While hosting, formulas within a line are plain Markdown images again, since Live Share forwards hovers to guests without their HTML (#2).
+- Live Share: while you host a session, images are embedded in hovers up to the size VS Code allows, since guests cannot load files on the host (#2). Larger images show their Typst source to guests. Formulas within a line are plain Markdown images while you host, since Live Share forwards hovers to guests without their HTML.
 - Images are about half as large, with short ids and the common glyph color set once, so that more of them fit in a hover.
 - Highlighting: text in content within math, such as `$#[word]$` or `$#text(red)[word]$`, has the normal text color instead of the color of math variables.
 - Text within formulas, such as `$"if" x$` or `$#[word]$`, has the font of the text around it. Variables, numbers and operators such as `sin` keep the math font.
