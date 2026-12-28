@@ -15,6 +15,29 @@ const { publisher, name } = JSON.parse(fs.readFileSync(path.join(repo, 'package.
 
 /** Tests that need no particular language server. */
 const general: Tests = {
+  async 'text in Typst blocks has the normal text color, the comment prefix stays a comment'() {
+    const document = await vscode.workspace.openTextDocument({
+      language: 'javascript',
+      content: '/**\n * ```typst_render\n * plainword here\n * ```\n * commentword here\n */\nlet a = 1;',
+    });
+    await vscode.window.showTextDocument(document);
+    // Colors of the comment prefix and of the first word on each line.
+    const expression = `JSON.stringify(Object.fromEntries(['plainword', 'commentword'].map((word) => {
+      const line = [...document.querySelectorAll('.editor-instance .view-line')].find((l) => l.textContent.includes(word));
+      const spans = [...line.querySelectorAll('span[class*=mtk]')];
+      const color = (s) => s && getComputedStyle(s).color;
+      return [word, { prefix: color(spans.find((s) => s.textContent.includes('*'))), text: color(spans.find((s) => s.textContent.includes(word))) }];
+    })))`;
+    type Colors = Record<'plainword' | 'commentword', { prefix: string; text: string }>;
+    const colors = await until(async () => {
+      const c = await evaluate<Colors>(expression).catch(() => undefined);
+      return c?.plainword.text && c.plainword.text !== c.commentword.text ? c : undefined;
+    }, 15_000);
+    assert.ok(colors, 'text in the block has the color of the comment');
+    log(`  ${JSON.stringify(colors)}`);
+    assert.equal(colors.plainword.prefix, colors.commentword.prefix, 'the prefix in the block is not a comment');
+    assert.equal(colors.commentword.text, colors.commentword.prefix);
+  },
   async 'manual rendering: hovers offer a link, the command renders'() {
     const config = vscode.workspace.getConfiguration('typstDocComments');
     await config.update('rendering', 'manual', vscode.ConfigurationTarget.Global);

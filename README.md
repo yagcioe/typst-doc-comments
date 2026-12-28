@@ -40,7 +40,7 @@ Text, and strokes that Typst would draw in black, such as lines, tables and the 
 
 ## Suggestions and highlighting
 
-With the [Tinymist](https://marketplace.visualstudio.com/items?itemName=myriad-dreamin.tinymist) extension installed, ```` ```typst_render ```` blocks get completion, parameter hints and documentation on hover. Definitions from the preamble are included. The code and inline math are also highlighted, using Tinymist's grammar and the colors of your theme.
+With the [Tinymist](https://marketplace.visualstudio.com/items?itemName=myriad-dreamin.tinymist) extension installed, ```` ```typst_render ```` blocks get completion, parameter hints and documentation on hover. Definitions from the preamble are included. The code and inline math are also highlighted, using Tinymist's grammar and the colors of your theme. Text in blocks has the normal text color of themes that color embedded code, such as VS Code's own themes; the comment markers keep the comment's color.
 
 Highlighting has to be registered for each language and covers about 60 common ones, see `injectTo` in `package.json`.
 

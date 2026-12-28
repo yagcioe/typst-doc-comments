@@ -1,6 +1,6 @@
 {
   "scopeName": "typst-doc-comments.inline",
-  "injectionSelector": "L:comment -comment.block.documentation.typst-doc, L:string.quoted.docstring",
+  "injectionSelector": "L:comment -meta.embedded.block.typst, L:string.quoted.docstring -meta.embedded.block.typst",
   "patterns": [
     {
       "begin": "(?<!`)`(?=\\$[^`]*[^`\\s$][^`]*\\$`(?!`))",

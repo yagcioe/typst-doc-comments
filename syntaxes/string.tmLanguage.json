@@ -3,13 +3,29 @@
   "injectionSelector": "L:string",
   "patterns": [
     {
-      "begin": "(?:^|\\G)([\\s/!*#\\-;%']*?)(\\s*)(`{3,})\\s*(typst_render)(?=[\\s,{]|$)[^`]*$",
+      "comment": "The block is embedded Typst, which themes show in the normal text color rather than as a comment. The comment prefix and the fence keep the color of the surrounding comment.",
+      "name": "meta.embedded.block.typst",
+      "begin": "(?:^|\\G)([\\s/!*#\\-;%'<>]*?)(\\s*)(`{3,})\\s*(typst_render)(?=[\\s,{]|$)[^`]*$",
       "beginCaptures": {
+        "1": {
+          "name": "string.quoted.docstring.typst-doc"
+        },
+        "2": {
+          "name": "string.quoted.docstring.typst-doc"
+        },
+        "3": {
+          "name": "string.quoted.docstring.typst-doc punctuation.definition.fence.typst-doc"
+        },
         "4": {
-          "name": "entity.name.type.typst-doc"
+          "name": "string.quoted.docstring.typst-doc entity.name.type.typst-doc"
         }
       },
-      "while": "(?:^|\\G)\\1(?:\\2|\\s*$)(?!\\s*`{3,}\\s*$)(?!.*(?:\\*/|\"\"\"|'''))",
+      "while": "(?:^|\\G)(\\1(?:\\2|\\s*$))(?!\\s*`{3,}\\s*$)(?!.*(?:\\*/|\"\"\"|'''))",
+      "whileCaptures": {
+        "1": {
+          "name": "string.quoted.docstring.typst-doc"
+        }
+      },
       "patterns": [
         {
           "include": "#lineStart"
