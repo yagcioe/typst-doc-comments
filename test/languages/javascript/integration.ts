@@ -25,6 +25,27 @@ export const tests: Tests = {
     assert.equal(result.length, 1);
     assert.match(result[0] ?? '', /^\s*Matrix, see !\[Typst\]\(data:[^)]*\)\. Plain text costs \$5\.\s+!\[Typst\]\(file:[^)]*\)\s+Text after/);
   },
+  async 'invalid workspace settings fall back instead of breaking hovers'() {
+    const { uri, find } = await open('javascript/sample.js');
+    const config = vscode.workspace.getConfiguration('typstDocComments', uri);
+    const target = vscode.ConfigurationTarget.Workspace;
+    try {
+      await config.update('preamble', ['#let a = 1', '#let b = 2'], target);
+      await config.update('excludeLanguages', 'javascriptreact', target);
+      const inline = ours(await hover(uri, find('$ a_(i j)')));
+      assert.equal(inline.length, 1);
+      assert.match(inline[0] ?? '', /!\[Typst\]\(data:image\/svg\+xml/);
+      const symbol = await until(async () => {
+        const r = ours(await hover(uri, find('matrix(broken')));
+        return r.length && r;
+      });
+      assert.ok(symbol, 'no hover over the call');
+      assert.doesNotMatch(symbol.join(), /is not a function/);
+    } finally {
+      await config.update('preamble', undefined, target);
+      await config.update('excludeLanguages', undefined, target);
+    }
+  },
   async 'images load in light and dark theme'() {
     const { editor, find } = await open('javascript/sample.js');
     const theme = vscode.workspace.getConfiguration('workbench');

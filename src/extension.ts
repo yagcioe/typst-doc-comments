@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, type Snippet } from './core/parser';
 import { TypstError, buildSource, compile, hash } from './core/compiler';
 import { PromiseCache } from './core/cache';
-import { getConfig, isEnabled, type Config } from './config';
+import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
 import { HoverIntegration } from './integration';
 
@@ -32,10 +32,10 @@ class Renderer {
   }
 
   /** A snippet on its own. */
-  async render(snippet: Snippet, config: Config): Promise<vscode.MarkdownString> {
+  async render(snippet: Snippet, settings: Settings): Promise<vscode.MarkdownString> {
     const markdown = new vscode.MarkdownString();
     try {
-      const { data, file } = await this.image(snippet, config);
+      const { data, file } = await this.image(snippet, settings);
       markdown.appendMarkdown(`![Typst](${data ?? file})`);
     } catch (error) {
       markdown.appendCodeblock(errorText(error), 'text');
@@ -44,10 +44,10 @@ class Renderer {
   }
 
   /** Markdown with its snippets replaced by images. */
-  async renderDoc(lines: readonly string[], config: Config): Promise<string> {
+  async renderDoc(lines: readonly string[], settings: Settings): Promise<string> {
     const snippets = extractAll(lines);
     const images = await Promise.all(snippets.map((snippet) =>
-      this.image(snippet, config, snippet.inline).catch((error: unknown) => ({ error }))
+      this.image(snippet, settings, snippet.inline).catch((error: unknown) => ({ error }))
     ));
     let budget = MAX_INLINE_TOTAL;
     const replacements = images.map((image) => {
@@ -60,12 +60,12 @@ class Renderer {
   }
 
   /** @param inline whether the image goes within a line of text */
-  image(snippet: Snippet, config: Config, inline?: boolean): Promise<Image> {
-    const typstPath = String(config.get('typstPath', 'typst') ?? '').trim() || 'typst';
+  async image(snippet: Snippet, settings: Settings, inline?: boolean): Promise<Image> {
+    const { typstPath } = settings;
     const source = buildSource(snippet, {
-      textSize: config.get('textSize', 11),
+      textSize: settings.textSize,
       textColor: textColor(),
-      preamble: config.get('preamble', ''),
+      preamble: settings.preamble,
       inline,
     });
     const key = hash(typstPath, source.source);
@@ -125,15 +125,15 @@ class TypstHoverProvider implements vscode.HoverProvider {
     document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken
   ): Promise<vscode.Hover | undefined> {
     if (!isEnabled(document)) return undefined;
-    const config = getConfig(document);
+    const settings = getSettings(document);
 
     const snippet = findSnippetAt(splitLines(document.getText()), position);
     if (snippet) {
       const { start, end } = snippet.range;
       const range = new vscode.Range(start.line, start.character, end.line, end.character);
       const context = this.intellisense.available ? this.intellisense.context(document, position) : undefined;
-      if (!context) return new vscode.Hover(await this.renderer.render(snippet, config), range);
-      const [image, docs] = await Promise.all([this.renderer.render(snippet, config), this.intellisense.hover(context)]);
+      if (!context) return new vscode.Hover(await this.renderer.render(snippet, settings), range);
+      const [image, docs] = await Promise.all([this.renderer.render(snippet, settings), this.intellisense.hover(context)]);
       // VS Code asks again only outside the range, and each word has its own docs.
       return new vscode.Hover([image, ...docs], document.getWordRangeAtPosition(position));
     }
@@ -142,7 +142,7 @@ class TypstHoverProvider implements vscode.HoverProvider {
     if (!word || this.integration.covers(document)) return undefined;
     const docs = await this.symbolDocs(document.uri, position, token);
     if (!docs.length || token.isCancellationRequested) return undefined;
-    const rendered = await Promise.all(docs.map((d) => this.renderer.renderDoc(d, config)));
+    const rendered = await Promise.all(docs.map((d) => this.renderer.renderDoc(d, settings)));
     return new vscode.Hover(rendered.map((r) => new vscode.MarkdownString(r)), word);
   }
 
@@ -209,7 +209,7 @@ export function activate(context: vscode.ExtensionContext): void {
   void renderer.cleanUp();
   const intellisense = new Intellisense(renderer.root, context.globalState);
   const integration = new HoverIntegration(
-    (lines, document) => renderer.renderDoc(lines, getConfig(document)),
+    (lines, document) => renderer.renderDoc(lines, getSettings(document)),
     (document, position, token) => definitionDocs(document.uri, position, token),
     isEnabled
   );

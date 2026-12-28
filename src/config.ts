@@ -1,26 +1,25 @@
 import * as vscode from 'vscode';
+import { validateSettings, type Settings } from './core/settings';
 
-/** The settings under `typstDocComments`, as declared in package.json. */
-export interface Settings {
-  typstPath: string;
-  preamble: string;
-  textSize: number;
-  excludeLanguages: string[];
-}
+export type { Settings } from './core/settings';
 
-/**
- * The extension's configuration. Values come from the user's settings files,
- * so they may still have the wrong type at runtime.
- */
-export interface Config {
-  get<K extends keyof Settings>(section: K, defaultValue: Settings[K]): Settings[K];
-}
+/** Messages already shown, so that each invalid value is reported once. */
+const reported = new Set<string>();
 
-export function getConfig(document: vscode.TextDocument): Config {
-  return vscode.workspace.getConfiguration('typstDocComments', document);
+/** The settings for a document, validated. Reports invalid values once. */
+export function getSettings(document: vscode.TextDocument): Settings {
+  const config = vscode.workspace.getConfiguration('typstDocComments', document);
+  const { settings, problems } = validateSettings((key) => config.get<unknown>(key));
+  for (const problem of problems) {
+    if (reported.has(problem)) continue;
+    reported.add(problem);
+    void vscode.window.showWarningMessage(`Typst Doc Comments: ${problem}`, 'Open Settings').then((choice) => {
+      if (choice) void vscode.commands.executeCommand('workbench.action.openSettings', 'typstDocComments');
+    });
+  }
+  return settings;
 }
 
 export function isEnabled(document: vscode.TextDocument): boolean {
-  const excluded = getConfig(document).get('excludeLanguages', ['markdown', 'typst']);
-  return !(Array.isArray(excluded) && excluded.includes(document.languageId));
+  return !getSettings(document).excludeLanguages.includes(document.languageId);
 }

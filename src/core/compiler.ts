@@ -36,8 +36,7 @@ export function buildSource(snippet: { code: string }, style: Style): Source {
     `#set page(width: auto, height: auto, ${page}, fill: none)${style.inline ? '; #set par(leading: 0pt)' : ''}`,
     `#set text(size: ${Number(style.textSize) || 11}pt, fill: rgb("${style.textColor}")${edges})`,
   ];
-  const preamble = String(style.preamble ?? '');
-  const preambleLines = preamble.trim() ? preamble.split(/\r\n|\n|\r/) : [];
+  const preambleLines = style.preamble.trim() ? style.preamble.split(/\r\n|\n|\r/) : [];
   return {
     source: [...setup, ...preambleLines, snippet.code].join('\n'),
     preambleStart: setup.length,

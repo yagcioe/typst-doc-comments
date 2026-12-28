@@ -5,7 +5,7 @@ import { splitLines, findFenceBody, embedFence, MAX_LINES, type FenceBody, type 
 import {
   TinymistClient, type CompletionTriggerKind, type PositionMethod, type PositionRequests, type ResultOf,
 } from './core/lsp';
-import { getConfig, isEnabled } from './config';
+import { getSettings, isEnabled } from './config';
 
 /** A fence as a Typst document of its own, and the position in it. */
 interface Context {
@@ -72,7 +72,7 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
     const body = findFenceBody(lines, { line: position.line - first, character: position.character });
     if (!body) return undefined;
     body.line += first;
-    const { text, lineOffset } = embedFence(body, String(getConfig(document).get('preamble', '') ?? ''));
+    const { text, lineOffset } = embedFence(body, getSettings(document).preamble);
     return {
       body,
       text,
