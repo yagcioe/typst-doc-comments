@@ -7,6 +7,7 @@ import { TypstError, buildSource, compile, hash, knownVersion, typstVersion } fr
 import { PromiseCache } from './core/cache';
 import { interfaceFonts, parseFontFamilies } from './core/fonts';
 import { centeredImage, htmlSafe, markdownImage } from './core/markdown';
+import { cropToInk } from './core/svg';
 import { Cancelled, JobQueue } from './core/queue';
 import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
@@ -51,6 +52,8 @@ class NotRendered extends Error {}
 const CACHE_SIZE = 200;
 // VS Code cuts hover Markdown at about 100,000 characters.
 const MAX_INLINE_SVG = 20_000;
+/** Room around the drawing of a block image, in pt, so that its edges are not cut when scaled. */
+const CROP_MARGIN = 1;
 const MAX_INLINE_TOTAL = 60_000;
 const MAX_IMAGE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // Typst uses several threads itself.
@@ -139,7 +142,9 @@ class Renderer {
     if (!compiles && !this.cache.has(key)) throw new NotRendered();
     for (let attempt = 0; ; attempt++) {
       const image = this.cache.get(key, () => this.queue.add(key, async () => {
-        const svg = await compile(typstPath, source, this.root);
+        const compiled = await compile(typstPath, source, this.root);
+        // Inline images keep their page, which centers them on the baseline.
+        const svg = inline ? compiled : cropToInk(compiled, CROP_MARGIN);
         const { centered } = source;
         if (svg.length <= MAX_INLINE_SVG) return { key, centered, data: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` };
         return { key, centered, file: this.write(key, svg) };
