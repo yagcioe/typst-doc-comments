@@ -1,7 +1,7 @@
 // Tests in VS Code with fixture/sample.js, which the TypeScript server reads.
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { IMAGE, log, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
+import { IMAGE, evaluate, log, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
 
 export const tests: Tests = {
   async 'snippet hover: inline math, large file image, error line'() {
@@ -63,5 +63,29 @@ export const tests: Tests = {
       assert.equal(images.length, 2);
       assert.ok(images.every((i) => i.width > 0));
     }
+  },
+  async 'an open hover closes when the theme changes, the next one has its colors'() {
+    const { uri, editor, find } = await open('javascript/sample.js');
+    const theme = vscode.workspace.getConfiguration('workbench');
+    const setTheme = async (name: string, kind: vscode.ColorThemeKind) => {
+      await theme.update('colorTheme', name, vscode.ConfigurationTarget.Global);
+      await until(() => vscode.window.activeColorTheme.kind === kind, 10_000);
+    };
+    // The text color of the first image in the hover over a position.
+    const color = async (position: vscode.Position) => {
+      const data = new RegExp(`${IMAGE}data:image/svg\\+xml;base64,([^)]*)\\)`).exec(ours(await hover(uri, position)).join())?.[1];
+      return /fill="(#[0-9a-f]{6})"/.exec(Buffer.from(data ?? '', 'base64').toString())?.[1];
+    };
+    const visible = `JSON.stringify([...document.querySelectorAll('.monaco-hover img')]
+      .filter((i) => i.getBoundingClientRect().width > 0).length)`;
+    const position = find('$ a_(i j)');
+
+    await setTheme('Default Dark Modern', vscode.ColorThemeKind.Dark);
+    assert.ok((await shownImages(editor, position, 1, 'theme-before')).length > 0);
+    await setTheme('Default Light Modern', vscode.ColorThemeKind.Light);
+    assert.equal(await until(async () => (await evaluate<number>(visible)) === 0, 5000), true, 'the hover stayed open');
+    assert.equal(await color(position), '#333333');
+    await setTheme('Default Dark Modern', vscode.ColorThemeKind.Dark);
+    assert.equal(await color(position), '#cccccc');
   },
 };

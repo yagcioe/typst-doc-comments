@@ -357,6 +357,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerSignatureHelpProvider(selector, intellisense, '(', ','),
     vscode.workspace.onDidChangeTextDocument((event) => void intellisense.onType(event)),
     vscode.window.onDidChangeActiveTextEditor((editor) => intellisense.prepare(editor?.document)),
+    // Images are rendered in the theme's colors, and VS Code cannot update an
+    // open hover. So it is closed, and the next hover is rendered anew.
+    vscode.window.onDidChangeActiveColorTheme(() => void vscode.commands.executeCommand('editor.action.hideHover')),
     vscode.commands.registerCommand('typstDocComments.render', async (target?: { uri: string; line: number; character: number }) => {
       let editor = vscode.window.activeTextEditor;
       if (target) {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An open hover closes when the color theme changes, so that no images in the old colors stay on screen. The next hover is rendered in the new colors.
 - Manual rendering: with `typstDocComments.rendering` set to `manual`, Typst and Tinymist run only when you click "Render Typst" in a hover or run "Render Typst at Cursor" (#9).
 - `typstDocComments.background`: `opaque` gives images the theme's background, for example for Live Share guests with another theme (#3). The README describes Live Share (#1).
 - Default strokes of lines, tables and unfilled shapes take the text color, so they are visible in dark themes (#4).
