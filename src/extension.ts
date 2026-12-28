@@ -6,6 +6,7 @@ import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, altTex
 import { TypstError, buildSource, compile, hash, knownVersion, typstVersion } from './core/compiler';
 import { PromiseCache } from './core/cache';
 import { interfaceFonts, parseFontFamilies } from './core/fonts';
+import { centeredImage, htmlSafe, markdownImage } from './core/markdown';
 import { Cancelled, JobQueue } from './core/queue';
 import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
@@ -21,6 +22,8 @@ interface Image {
   data?: string | undefined;
   /** URI of the image file, once it has been written. */
   file?: Promise<string> | undefined;
+  /** Whether the image reaches as far below the baseline as above it. */
+  centered?: boolean | undefined;
 }
 
 /** How to render. */
@@ -32,7 +35,10 @@ interface RenderOptions {
 
 /** Documentation with its snippets replaced by images. */
 interface RenderedDoc {
+  /** Safe to show with `supportHtml`, which it needs if `html` is true. */
   markdown: string;
+  /** Whether it contains HTML images. */
+  html: boolean;
   /** Number of snippets left as source because rendering is manual. */
   missing: number;
   /** Number of snippets replaced by an image or an error. */
@@ -67,7 +73,7 @@ class Renderer {
     const markdown = new vscode.MarkdownString();
     try {
       const image = await this.image(snippet, settings, false, options);
-      markdown.appendMarkdown(`![${altText(snippet.code)}](${image.data ?? await this.file(image)})`);
+      markdown.appendMarkdown(markdownImage(altText(snippet.code), image.data ?? await this.file(image)));
     } catch (error) {
       if (error instanceof NotRendered) return undefined;
       markdown.appendCodeblock(errorText(error), 'text');
@@ -86,6 +92,7 @@ class Renderer {
     ));
     let budget = MAX_INLINE_TOTAL;
     let missing = 0;
+    let html = false;
     const replacements = await Promise.all(images.map(async (image, i) => {
       if ('error' in image) {
         if (image.error instanceof NotRendered) {
@@ -94,14 +101,16 @@ class Renderer {
         }
         return `\`${errorText(image.error).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
       }
+      let src = image.data;
+      if (src && src.length <= budget) budget -= src.length;
+      else src = await this.file(image);
       const alt = altText(snippets[i].code);
-      if (image.data && image.data.length <= budget) {
-        budget -= image.data.length;
-        return `![${alt}](${image.data})`;
-      }
-      return `![${alt}](${await this.file(image)})`;
+      if (!image.centered) return markdownImage(alt, src);
+      html = true;
+      return centeredImage(alt, src);
     }));
-    return { markdown: replaceSnippets(lines, snippets, replacements), missing, rendered: snippets.length - missing };
+    const markdown = replaceSnippets(lines, snippets, replacements);
+    return { markdown: html ? htmlSafe(markdown) : markdown, html, missing, rendered: snippets.length - missing };
   }
 
   /**
@@ -131,8 +140,9 @@ class Renderer {
     for (let attempt = 0; ; attempt++) {
       const image = this.cache.get(key, () => this.queue.add(key, async () => {
         const svg = await compile(typstPath, source, this.root);
-        if (svg.length <= MAX_INLINE_SVG) return { key, data: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` };
-        return { key, file: this.write(key, svg) };
+        const { centered } = source;
+        if (svg.length <= MAX_INLINE_SVG) return { key, centered, data: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` };
+        return { key, centered, file: this.write(key, svg) };
       }));
       this.queue.hold(key, token);
       try {
@@ -265,7 +275,11 @@ class TypstHoverProvider implements vscode.HoverProvider {
     if (!docs.length || token.isCancellationRequested) return undefined;
     const rendered = await Promise.all(docs.map((d) => this.renderer.renderDoc(d, settings, { token })));
     // Unrendered documentation is already in the language server's hover.
-    const contents = rendered.filter((r) => r.rendered > 0).map((r) => new vscode.MarkdownString(r.markdown));
+    const contents = rendered.filter((r) => r.rendered > 0).map((r) => {
+      const markdown = new vscode.MarkdownString(r.markdown);
+      markdown.supportHtml = r.html;
+      return markdown;
+    });
     if (rendered.some((r) => r.missing > 0)) contents.push(renderLink(document.uri, position));
     return new vscode.Hover(contents, word);
   }

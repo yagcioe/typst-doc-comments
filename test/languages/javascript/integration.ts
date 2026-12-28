@@ -1,7 +1,7 @@
 // Tests in VS Code with fixture/sample.js, which the TypeScript server reads.
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { IMAGE, evaluate, log, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
+import { IMAGE, IMAGE_END, evaluate, log, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
 
 export const tests: Tests = {
   async 'snippet hover: inline math, large file image, error line'() {
@@ -23,9 +23,9 @@ export const tests: Tests = {
     });
     assert.ok(result);
     assert.equal(result.length, 1);
-    assert.match(result[0] ?? '', new RegExp(String.raw`^\s*Matrix, see ${IMAGE}data:[^)]*\)\. Plain text costs \$5\.\s+${IMAGE}file:[^)]*\)\s+Text after`));
-    // The alt text shows the source where the image cannot be loaded.
-    assert.match(result[0] ?? '', /!\[Typst: \$ a_\(i j\) \$\]/);
+    // Within the line an HTML image, whose middle sits on the baseline. Text that looks like a tag stays text.
+    assert.match(result[0] ?? '', new RegExp(String.raw`^\s*Matrix, see <img src="data:[^"]*" alt="Typst: \$ a_\(i j\) \$" align="middle">\. `
+      + String.raw`Plain text costs \$5\. Keys are Map&lt;K, V>\.\s+!\[Typst: [^\]]*\]\(file:[^)]*\)\s+Text after`));
   },
   async 'invalid workspace settings fall back instead of breaking hovers'() {
     const { uri, find } = await open('javascript/sample.js');
@@ -62,6 +62,9 @@ export const tests: Tests = {
       log(`  ${JSON.stringify(images)}`);
       assert.equal(images.length, 2);
       assert.ok(images.every((i) => i.width > 0));
+      // VS Code keeps the alignment of the image within the line, and text that looks like a tag.
+      assert.equal(images[0]?.verticalAlign, '-webkit-baseline-middle');
+      assert.match(images[0]?.text ?? '', /Keys are Map<K, V>\./);
     }
   },
   async 'an open hover closes when the theme changes, the next one has its colors'() {
@@ -73,7 +76,7 @@ export const tests: Tests = {
     };
     // The text color of the first image in the hover over a position.
     const color = async (position: vscode.Position) => {
-      const data = new RegExp(`${IMAGE}data:image/svg\\+xml;base64,([^)]*)\\)`).exec(ours(await hover(uri, position)).join())?.[1];
+      const data = new RegExp(`${IMAGE}data:image/svg\\+xml;base64,([^)"]*)${IMAGE_END}`).exec(ours(await hover(uri, position)).join())?.[1];
       return /fill="(#[0-9a-f]{6})"/.exec(Buffer.from(data ?? '', 'base64').toString())?.[1];
     };
     const visible = `JSON.stringify([...document.querySelectorAll('.monaco-hover img')]

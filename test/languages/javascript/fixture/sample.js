@@ -1,5 +1,5 @@
 /**
- * Matrix, see `$ a_(i j) $`. Plain text costs $5.
+ * Matrix, see `$ a_(i j) $`. Plain text costs $5. Keys are Map<K, V>.
  *
  * ```typst_render
  * #let n = 24

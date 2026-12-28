@@ -359,7 +359,7 @@ const MAX_ALT_TEXT = 200;
 export function altText(code: string): string {
   const text = code.replace(/\s+/g, ' ').trim();
   const short = text.length > MAX_ALT_TEXT ? `${text.slice(0, MAX_ALT_TEXT - 1)}…` : text;
-  return `Typst: ${short.replace(/[\\[\]]/g, '\\$&')}`;
+  return `Typst: ${short}`;
 }
 
 /**

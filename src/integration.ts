@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { splitLines, extractAll } from './core/parser';
+import { htmlSafe } from './core/markdown';
 
 /*
  * VS Code does not let extensions change each other's hovers. Some language
@@ -86,7 +87,7 @@ export class HoverIntegration implements vscode.Disposable {
   constructor(
     private readonly render: (
       lines: string[], document: vscode.TextDocument, token: vscode.CancellationToken
-    ) => Promise<{ markdown: string; missing: number; rendered: number }>,
+    ) => Promise<{ markdown: string; html: boolean; missing: number; rendered: number }>,
     /** A link that renders the snippets at a position, for when rendering is manual. */
     private readonly renderLink: (uri: vscode.Uri, position: vscode.Position) => vscode.MarkdownString,
     private readonly findDocs: (
@@ -155,7 +156,11 @@ export class HoverIntegration implements vscode.Disposable {
         const lines = splitLines(content.value);
         if (!extractAll(lines).length) return;
         const result = await this.render(lines, document, token);
-        if (result.rendered > 0) content.value = result.markdown;
+        if (result.rendered > 0) {
+          content.value = result.markdown;
+          // Without HTML images the server's choice stays.
+          if (result.html) content.supportHtml = true;
+        }
         missing ||= result.missing > 0;
       }));
     } else {
@@ -164,10 +169,18 @@ export class HoverIntegration implements vscode.Disposable {
       missing = results.some((r) => r.missing > 0);
       if (results.some((r) => r.rendered > 0)) {
         const rendered = results.map((r) => r.markdown).join('\n\n---\n\n');
+        const html = results.some((r) => r.html);
         // The signature comes first, then a rule, then the documentation.
         const content = contents.find((c) => SEPARATOR.test(c.value));
-        if (content) content.value = `${content.value.split(SEPARATOR, 1)[0]}\n\n---\n\n${rendered}`;
-        else hover.contents.push(new vscode.MarkdownString(rendered));
+        if (content) {
+          const signature = content.value.split(SEPARATOR, 1)[0];
+          content.value = `${html ? htmlSafe(signature) : signature}\n\n---\n\n${rendered}`;
+          if (html) content.supportHtml = true;
+        } else {
+          const markdown = new vscode.MarkdownString(rendered);
+          markdown.supportHtml = html;
+          hover.contents.push(markdown);
+        }
       }
     }
     if (missing) hover.contents.push(this.renderLink(document.uri, position));

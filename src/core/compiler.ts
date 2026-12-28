@@ -44,32 +44,59 @@ function strokeRules(color: string, version: Version | undefined): string[] {
 
 export interface Source {
   source: string;
+  /** Whether the image has as much room below the baseline as above it, so that its middle can sit on the baseline. */
+  centered: boolean;
   /** Number of lines before the preamble. */
   preambleStart: number;
   /** Number of lines before the snippet. */
   snippetStart: number;
 }
 
+/**
+ * Pads the content so that it reaches as far below its baseline as above it.
+ * Measuring with text edges is not exact for math, so markers find the top,
+ * the baseline and the bottom; the padding is right from the second layout
+ * on. The box gives block equations, such as `$ x $`, the baseline of their
+ * first line, which the marker beside it shares. One line, for line numbers.
+ */
+const CENTER = '#show: body => context { '
+  + 'let at(name) = query(label(name)).map(m => m.location().position().y); '
+  + 'let (top, base, bottom) = ("typst-doc-comments-top", "typst-doc-comments-baseline", "typst-doc-comments-bottom").map(at); '
+  + 'let (above, below) = if top.len() == 1 and base.len() == 1 and bottom.len() == 1 '
+  + '{ (base.first() - top.first(), bottom.first() - base.first()) } else { (0pt, 0pt) }; '
+  + 'pad(top: calc.max(0pt, below - above), bottom: calc.max(0pt, above - below))['
+  + '#block(above: 0pt, below: 0pt)[#metadata(none)<typst-doc-comments-top>]'
+  + '#box(width: 0pt, height: 0pt)[#metadata(none)<typst-doc-comments-baseline>]'
+  + '#box(body)'
+  + '#block(above: 0pt, below: 0pt)[#metadata(none)<typst-doc-comments-bottom>]] }';
+
 export function buildSource(snippet: { code: string }, style: Style): Source {
   // Glyphs may reach beyond their line, by an amount that grows with the text
   // size. Blocks get a margin in em, which also follows a size set at the start
   // of the snippet. Inline images are cropped tightly, so lines must fit glyphs.
-  const page = style.inline
-    ? 'margin: (x: 1pt, top: 2pt, bottom: 0.5pt)'
-    : 'margin: (x: 6pt, y: 2pt + 0.6em)';
+  // Measuring needs context, from Typst 0.11.
+  const centered = style.inline === true && atLeast(style.version, 0, 11);
+  const page = centered
+    ? 'margin: (x: 1pt, y: 1pt)'
+    : style.inline
+      ? 'margin: (x: 1pt, top: 2pt, bottom: 0.5pt)'
+      : 'margin: (x: 6pt, y: 2pt + 0.6em)';
   const edges = style.inline ? ', top-edge: "bounds", bottom-edge: "bounds"' : '';
   const color = `rgb("${style.textColor}")`;
   const setup = [
-    `#set page(width: auto, height: auto, ${page}, fill: ${style.background ? `rgb("${style.background}")` : 'none'})${style.inline ? '; #set par(leading: 0pt)' : ''}`,
+    `#set page(width: auto, height: auto, ${page}, fill: ${style.background ? `rgb("${style.background}")` : 'none'})${style.inline && !centered ? '; #set par(leading: 0pt)' : ''}`,
     `#set text(size: ${Number(style.textSize) || 11}pt, fill: ${color}${edges})`,
     ...(style.fonts ? [fontRules(style.fonts.text, style.fonts.code)] : []),
     ...strokeRules(color, style.version),
   ];
   const preambleLines = style.preamble.trim() ? style.preamble.split(/\r\n|\n|\r/) : [];
+  // After the preamble, whose page rules are not allowed within the padding.
+  const wrapper = centered ? [CENTER] : [];
   return {
-    source: [...setup, ...preambleLines, snippet.code].join('\n'),
+    source: [...setup, ...preambleLines, ...wrapper, snippet.code].join('\n'),
+    centered,
     preambleStart: setup.length,
-    snippetStart: setup.length + preambleLines.length,
+    snippetStart: setup.length + preambleLines.length + wrapper.length,
   };
 }
 

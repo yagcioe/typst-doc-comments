@@ -17,6 +17,10 @@ export function requires(...ids: string[]): void {
 export interface ShownImage {
   src: string;
   width: number;
+  /** The computed vertical-align, which shows whether the align attribute was kept. */
+  verticalAlign: string;
+  /** Text of the element that contains the image. */
+  text: string;
 }
 
 export const env = (key: string): string => {
@@ -47,8 +51,14 @@ export const values = (hovers: vscode.Hover[]) =>
   hovers.flatMap((h) => h.contents).map((c) => (typeof c === 'string' ? c : c.value));
 export const hover = async (uri: vscode.Uri, position: vscode.Position) =>
   values(await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', uri, position));
-/** The start of a rendered image in hover Markdown, whose alt text is "Typst: " and the source. */
-export const IMAGE = String.raw`!\[Typst(?::(?:\\.|[^\]\\])*)?\]\(`;
+/**
+ * The start of a rendered image in hover Markdown, up to its source: a
+ * Markdown image, or an HTML image within a line. Its alt text is "Typst: "
+ * and the source.
+ */
+export const IMAGE = String.raw`(?:!\[Typst(?::(?:\\.|[^\]\\])*)?\]\(|<img src=")`;
+/** The end of a rendered image, after its source, which has no ) or ". */
+export const IMAGE_END = String.raw`(?:\)|" alt="Typst[^"]*" align="middle">)`;
 /** Number of rendered images in hover Markdown. */
 export const countImages = (markdown: string) => markdown.match(new RegExp(IMAGE, 'g'))?.length ?? 0;
 export const ours = (contents: string[]) => contents.filter((v) => countImages(v) > 0 || v.includes('Typst: '));
@@ -114,7 +124,8 @@ export async function shownImages(
   // Language servers may still be starting; an open hover does not refresh.
   await until(async () => countImages(ours(await hover(editor.document.uri, position)).join()) >= count, 40_000);
   const expression = `JSON.stringify([...document.querySelectorAll('.monaco-hover img')]
-    .map((i) => ({ src: i.src.slice(0, 30), width: i.naturalWidth })))`;
+    .map((i) => ({ src: i.src.slice(0, 30), width: i.naturalWidth, verticalAlign: getComputedStyle(i).verticalAlign,
+      text: i.parentElement.textContent })))`;
   let images: ShownImage[] = [];
   await until(async () => {
     await vscode.commands.executeCommand('editor.action.showHover');

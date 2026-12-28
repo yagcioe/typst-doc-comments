@@ -1,6 +1,6 @@
 // Tests in VS Code with Pylance, on fixture/sample.py.
 import assert from 'node:assert/strict';
-import { IMAGE, countImages, requires, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
+import { IMAGE, IMAGE_END, countImages, requires, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
 
 export const tests: Tests = {
   async 'Pylance: its own hover contains the images'() {
@@ -14,7 +14,7 @@ export const tests: Tests = {
     assert.ok(all, `not integrated: ${JSON.stringify((await hover(uri, position)).map((v) => v.slice(0, 200)))}`);
     assert.equal(countImages(ours(all)[0] ?? ''), 2);
     // The source is only in the images' alt text, not shown as code.
-    assert.ok(!all.join().replace(new RegExp(`${IMAGE}[^)]*\\)`, 'g'), '').includes('integral_0'));
+    assert.ok(!all.join().replace(new RegExp(`${IMAGE}[^)"]*${IMAGE_END}`, 'g'), '').includes('integral_0'));
     await shownImages(editor, position, 2, 'python');
     assert.ok((await hover(uri, find('print('))).some((v) => v.includes('print')));
   },

@@ -123,3 +123,44 @@ test('fonts change the text, unknown ones are skipped, the preamble wins', { ski
   // A font set in the preamble applies instead.
   assert.equal(await render('Text', { fonts, preamble: '#set text(font: "Libertinus Serif")' }), await render('Text'));
 });
+
+test('inline images are centered on the baseline from Typst 0.11, after the preamble', () => {
+  const style = { textSize: 11, textColor: '#cccccc', preamble: '#set page(margin: 0pt)', inline: true };
+  const centered = buildSource({ code: '$a_i$' }, { ...style, version: [0, 11] });
+  assert.equal(centered.centered, true);
+  const lines = centered.source.split('\n');
+  assert.equal(lines[centered.snippetStart], '$a_i$');
+  assert.match(lines[centered.snippetStart - 1] ?? '', /#show: body => context/);
+  assert.equal(lines[centered.preambleStart], '#set page(margin: 0pt)');
+  assert.doesNotMatch(centered.source, /leading: 0pt/);
+  for (const other of [{ ...style, version: [0, 10] as const }, { ...style }, { ...style, inline: false, version: [0, 13] as const }]) {
+    const source = buildSource({ code: '$a_i$' }, other);
+    assert.equal(source.centered, false);
+    assert.doesNotMatch(source.source, /#show: body/);
+  }
+});
+
+/** The y of the first glyph's baseline in an SVG from Typst, through its nested groups. */
+function firstGlyphY(svg: string): number {
+  const offsets = [0];
+  for (const [tag, transform] of [...svg.matchAll(/<g(?: transform="([^"]*)")?[^>]*?\/?>|<\/g>/g)].map((m) => [m[0], m[1]] as const)) {
+    if (tag === '</g>') { offsets.pop(); continue; }
+    const y = Number(/(?:translate\([\d.-]+ |matrix\(1 0 0 -1 [\d.-]+ )([\d.-]+)\)/.exec(transform ?? '')?.[1] ?? 0);
+    if (transform?.startsWith('matrix(1 0 0 -1')) return offsets.at(-1)! + y;
+    if (!tag.endsWith('/>')) offsets.push(offsets.at(-1)! + y);
+  }
+  return NaN;
+}
+
+test('a centered image reaches as far below the baseline as above it', { skip }, async () => {
+  // Each starts with a glyph on the baseline. Display style stays, so the sum has its limits below.
+  for (const code of ['$a_(i j)$', '$ a_(i j) $', 'Text', 'gyp', '$e^(x^2)$', '$ x sum_(i=1)^n x_i $', '$x$ and $ y_1 $']) {
+    const svg = await render(code, { inline: true, version: [0, 11] });
+    const height = Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(svg)?.[1]);
+    const baseline = firstGlyphY(svg);
+    assert.ok(Math.abs(baseline - height / 2) < 0.01, `${code}: baseline ${baseline} of ${height}`);
+  }
+  const sum = await render('$ sum_(i=1)^n x_i $', { inline: true, version: [0, 11] });
+  const inline = await render('$sum_(i=1)^n x_i$', { inline: true, version: [0, 11] });
+  assert.ok(Number(/height="([\d.]+)pt"/.exec(sum)?.[1]) > Number(/height="([\d.]+)pt"/.exec(inline)?.[1]) + 10);
+});

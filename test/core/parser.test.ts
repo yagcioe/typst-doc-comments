@@ -117,7 +117,7 @@ test('embedded fences keep columns and count added lines', () => {
 });
 
 test('alt text is the source on one line, escaped and shortened', () => {
-  assert.equal(altText('$ a_[i]\n  + b $'), 'Typst: $ a_\\[i\\] + b $');
+  assert.equal(altText('$ a_[i]\n  + b $'), 'Typst: $ a_[i] + b $');
   const long = altText(`$ ${'x + '.repeat(100)}y $`);
   assert.equal(long.length, 'Typst: '.length + 200);
   assert.ok(long.endsWith('…'));
