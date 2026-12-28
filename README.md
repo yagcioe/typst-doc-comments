@@ -63,6 +63,7 @@ This uses the server that comes with Tinymist, in a process of its own that star
 | `typstDocComments.preamble` | empty | Code placed before every snippet, such as shared `#let` definitions |
 | `typstDocComments.textSize` | `11` | Text size in points |
 | `typstDocComments.excludeLanguages` | `["markdown", "typst"]` | Languages without Typst hovers |
+| `typstDocComments.fontFamily` | empty | Font of text, as a list like `Arial, Noto Sans`. Empty for the font of VS Code's hovers. Code uses `editor.fontFamily`, math Typst's math font. A font set in the preamble wins |
 | `typstDocComments.background` | `transparent` | `opaque`: images have the background of your theme, so that they stay readable on other backgrounds |
 | `typstDocComments.rendering` | `automatic` | `manual`: hovers show the documentation as written, with a link to render it. User settings only. |
 

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
+import { fontRules } from './fonts';
 
 const TIMEOUT_MS = 15_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
@@ -18,6 +19,8 @@ export interface Style {
   inline?: boolean | undefined;
   /** The version of the Typst CLI, if known. Newer versions support more elements. */
   version?: Version | undefined;
+  /** Font families for text and for code, most preferred first. Typst's own fonts follow. */
+  fonts?: { text: readonly string[]; code: readonly string[] } | undefined;
 }
 
 /** Major and minor version. */
@@ -59,6 +62,7 @@ export function buildSource(snippet: { code: string }, style: Style): Source {
   const setup = [
     `#set page(width: auto, height: auto, ${page}, fill: ${style.background ? `rgb("${style.background}")` : 'none'})${style.inline ? '; #set par(leading: 0pt)' : ''}`,
     `#set text(size: ${Number(style.textSize) || 11}pt, fill: ${color}${edges})`,
+    ...(style.fonts ? [fontRules(style.fonts.text, style.fonts.code)] : []),
     ...strokeRules(color, style.version),
   ];
   const preambleLines = style.preamble.trim() ? style.preamble.split(/\r\n|\n|\r/) : [];

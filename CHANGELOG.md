@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rendered text uses VS Code's fonts instead of Typst's serif font: text the font of hovers (Segoe UI on Windows, SF Pro or Helvetica Neue on macOS, Ubuntu or Noto Sans on Linux), code `editor.fontFamily`. Math keeps Typst's math font. `typstDocComments.fontFamily` chooses another font for text.
 - Plain text in `typst_render` blocks has the normal text color instead of the comment's or string's color. The comment prefix and the fence keep the comment's color.
 - An open hover closes when the color theme changes, so that no images in the old colors stay on screen. The next hover is rendered in the new colors.
 - Manual rendering: with `typstDocComments.rendering` set to `manual`, Typst and Tinymist run only when you click "Render Typst" in a hover or run "Render Typst at Cursor" (#9).

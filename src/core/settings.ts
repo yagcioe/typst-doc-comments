@@ -12,6 +12,8 @@ export interface Settings {
   excludeLanguages: string[];
   /** Whether hovers compile snippets, or only the command "Render Typst at Cursor" does. */
   rendering: Rendering;
+  /** Font families for text, as a CSS list. Empty for the font of VS Code's user interface. */
+  fontFamily: string;
   /** Whether images have the theme's background, which keeps them readable on any other background. */
   background: Background;
 }
@@ -28,6 +30,7 @@ export const DEFAULTS: Readonly<Settings> = {
   textSize: 11,
   excludeLanguages: ['markdown', 'typst'],
   rendering: 'automatic',
+  fontFamily: '',
   background: 'transparent',
 };
 
@@ -105,6 +108,12 @@ export function validateSettings(read: (key: keyof Settings) => unknown): Valida
     problems.push(`${name('background')} must be "transparent" or "opaque", not ${JSON.stringify(background)}. Using "transparent".`);
   }
 
+  const fontFamily = read('fontFamily') ?? DEFAULTS.fontFamily;
+  const validFont = typeof fontFamily === 'string';
+  if (!validFont) {
+    problems.push(`${name('fontFamily')} must be a string such as "Arial, Noto Sans", not ${typeOf(fontFamily)}. Using the font of VS Code.`);
+  }
+
   return {
     settings: {
       typstPath: (validPath ? typstPath.trim() : '') || DEFAULTS.typstPath,
@@ -113,6 +122,7 @@ export function validateSettings(read: (key: keyof Settings) => unknown): Valida
       excludeLanguages,
       rendering: validRendering ? (rendering as Rendering) : DEFAULTS.rendering,
       background: validBackground ? (background as Background) : DEFAULTS.background,
+      fontFamily: validFont ? fontFamily : DEFAULTS.fontFamily,
     },
     problems,
   };

@@ -114,3 +114,12 @@ test('an opaque background fills the page, a transparent one does not', () => {
 test('an opaque background is drawn', { skip }, async () => {
   assert.match(await render('$x$', { background: '#1f1f1f' }), /fill="#1f1f1f"/);
 });
+
+test('fonts change the text, unknown ones are skipped, the preamble wins', { skip }, async () => {
+  const plain = await render('Text and `code` and $x$');
+  const fonts = { text: ['No Such Font', 'New Computer Modern'], code: ['No Such Mono'] };
+  const withFonts = await render('Text and `code` and $x$', { fonts });
+  assert.notEqual(withFonts, plain);
+  // A font set in the preamble applies instead.
+  assert.equal(await render('Text', { fonts, preamble: '#set text(font: "Libertinus Serif")' }), await render('Text'));
+});

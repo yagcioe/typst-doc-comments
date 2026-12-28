@@ -385,6 +385,11 @@
           "scope": "application",
           "description": "When Typst snippets are rendered. Can only be set in the user settings."
         },
+        "typstDocComments.fontFamily": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Font of text in rendered snippets, as a comma-separated list such as `Arial, Noto Sans`. Empty for the font in which VS Code shows hovers. Code uses `#editor.fontFamily#`; math keeps Typst's math font."
+        },
         "typstDocComments.background": {
           "type": "string",
           "enum": [

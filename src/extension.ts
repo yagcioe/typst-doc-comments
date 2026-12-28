@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, altText, type Snippet } from './core/parser';
 import { TypstError, buildSource, compile, hash, knownVersion, typstVersion } from './core/compiler';
 import { PromiseCache } from './core/cache';
+import { interfaceFonts, parseFontFamilies } from './core/fonts';
 import { Cancelled, JobQueue } from './core/queue';
 import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
@@ -123,6 +124,7 @@ class Renderer {
       preamble: settings.preamble,
       inline,
       version,
+      fonts: fonts(settings),
     });
     const key = hash(typstPath, source.source);
     if (!compiles && !this.cache.has(key)) throw new NotRendered();
@@ -198,6 +200,16 @@ function renderLink(uri: vscode.Uri, position: vscode.Position): vscode.Markdown
 function errorText(error: unknown): string {
   if (!(error instanceof TypstError)) console.error('typst-doc-comments:', error);
   return `Typst: ${error instanceof Error ? error.message : error}`;
+}
+
+/** Fonts like VS Code's: text as in hovers, code as in the editor. */
+function fonts(settings: Settings): { text: string[]; code: string[] } {
+  const own = parseFontFamilies(settings.fontFamily);
+  const editor = vscode.workspace.getConfiguration('editor').get<unknown>('fontFamily');
+  return {
+    text: own.length ? own : interfaceFonts(process.platform),
+    code: typeof editor === 'string' ? parseFontFamilies(editor) : [],
+  };
 }
 
 /** The background of hovers in the current theme. */

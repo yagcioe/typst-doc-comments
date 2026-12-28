@@ -10,7 +10,7 @@ test('unset settings get their defaults', () => {
 });
 
 test('valid settings are kept', () => {
-  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'], rendering: 'manual', background: 'opaque' };
+  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'], rendering: 'manual', background: 'opaque', fontFamily: 'Arial' };
   assert.deepEqual(validate(settings), { settings: { ...settings, typstPath: '/opt/typst' }, problems: [] });
   assert.equal(validate({ typstPath: '  ' }).settings.typstPath, 'typst');
 });
@@ -50,4 +50,10 @@ test('rendering is automatic unless set to manual', () => {
   const { settings, problems } = validate({ rendering: 'never' });
   assert.equal(settings.rendering, 'automatic');
   assert.match(problems[0], /"typstDocComments\.rendering" must be "automatic" or "manual", not "never"/);
+});
+
+test('a font family that is not a string falls back to VS Code\'s font', () => {
+  const { settings, problems } = validate({ fontFamily: ['Arial'] });
+  assert.equal(settings.fontFamily, '');
+  assert.match(problems[0], /"typstDocComments\.fontFamily" must be a string/);
 });
