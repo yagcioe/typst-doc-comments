@@ -24,6 +24,17 @@ test('ignores other, unclosed, empty and interrupted fences', () => {
   assert.equal(at(`let a = ${F}typst_render\nx\n${F}`, 1), undefined);
 });
 
+test('code in other fences is not a snippet, also when it looks like Typst', () => {
+  const text = [
+    '/**', ' * ```js', ' * const example = `$x^2$`;', ' * ```', ' * After `$y$`.',
+    ' * ````md', ' * ```typst_render', ' * $z$', ' * ```', ' * ````', ' */',
+  ].join('\n');
+  assert.equal(at(text, 2, 20), undefined, 'inline math in a JavaScript fence');
+  for (let line = 5; line <= 9; line++) assert.equal(at(text, line, 4), undefined, `line ${line} of the Markdown fence`);
+  assert.equal(at(text, 4, 12)?.code, '$y$', 'inline math after the fence');
+  assert.equal(findFenceBody(splitLines(text), { line: 7, character: 4 }), undefined, 'no completion in the example');
+});
+
 test('text between two fences is not a snippet', () => {
   const text = `/// ${F}typst_render\n/// a\n/// ${F}\n/// text\n/// ${F}typst_render\n/// b\n/// ${F}`;
   assert.equal(at(text, 3), undefined);

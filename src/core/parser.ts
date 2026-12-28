@@ -110,13 +110,9 @@ function inlineSnippets(line: string, lineNumber: number): Snippet[] {
 
 /** The snippet at a cursor position in a source file. */
 export function findSnippetAt(lines: readonly string[], pos: Pos): Snippet | undefined {
-  for (let i = pos.line; i >= Math.max(0, pos.line - MAX_LINES); i--) {
-    if (!parseFence(lines[i])?.typst) continue;
-    const found = readFence(lines, i);
-    if (found && found.range.end.line >= pos.line) {
-      return found.code.trim() ? found : undefined;
-    }
-  }
+  const fence = fenceAt(lines, pos.line);
+  // Other fences are source code, also when they contain Typst examples.
+  if (fence) return fence.typst && fence.code.trim() ? fence : undefined;
   const line = lines[pos.line] ?? '';
   const end = LINE_COMMENT.test(line) || BLOCK_COMMENT.test(line) ? line.length : blockCommentEnd(lines, pos.line);
   if (end === undefined) return undefined;
@@ -154,13 +150,26 @@ function blockCommentEnd(lines: readonly string[], n: number): number | undefine
  * this includes empty fences and excludes the fence lines and comment prefix.
  */
 export function findFenceBody(lines: readonly string[], pos: Pos): FenceBody | undefined {
-  for (let i = pos.line - 1; i >= Math.max(0, pos.line - MAX_LINES); i--) {
-    if (!parseFence(lines[i])?.typst) continue;
-    const found = readFence(lines, i);
-    if (!found || found.range.end.line <= pos.line) continue;
-    const prefix = (lines[i] ?? '').slice(0, found.range.start.character);
-    if (pos.character < prefix.length) return undefined;
-    return { code: found.code, prefix, line: i + 1 };
+  const fence = fenceAt(lines, pos.line);
+  if (!fence?.typst || fence.range.start.line === pos.line || fence.range.end.line === pos.line) return undefined;
+  const open = fence.range.start.line;
+  const prefix = (lines[open] ?? '').slice(0, fence.range.start.character);
+  if (pos.character < prefix.length) return undefined;
+  return { code: fence.code, prefix, line: open + 1 };
+}
+
+/**
+ * The fence of any language that contains line `n`, including its fence
+ * lines. Fences are read from the top, as in extractAll, so that a fence
+ * inside another one, such as a Typst example in a Markdown block, is part
+ * of the outer one.
+ */
+function fenceAt(lines: readonly string[], n: number): ReadFence | undefined {
+  for (let i = Math.max(0, n - MAX_LINES); i <= n; i++) {
+    const fence = readFence(lines, i);
+    if (!fence) continue;
+    if (fence.range.end.line >= n) return fence;
+    i = fence.range.end.line;
   }
   return undefined;
 }
