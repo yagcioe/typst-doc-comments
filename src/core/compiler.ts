@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { fontRules } from './fonts';
+import { MATH_TEXT_RULE, fontRules } from './fonts';
 
 const TIMEOUT_MS = 15_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
@@ -90,8 +90,11 @@ export function buildSource(snippet: { code: string }, style: Style): Source {
     ...strokeRules(color, style.version),
   ];
   const preambleLines = style.preamble.trim() ? style.preamble.split(/\r\n|\n|\r/) : [];
-  // After the preamble, whose page rules are not allowed within the padding.
-  const wrapper = centered ? [CENTER] : [];
+  // After the preamble, whose fonts count and whose page rules are not allowed within the padding.
+  const wrapper = [
+    ...(style.fonts && atLeast(style.version, 0, 11) ? [MATH_TEXT_RULE] : []),
+    ...(centered ? [CENTER] : []),
+  ];
   return {
     source: [...setup, ...preambleLines, ...wrapper, snippet.code].join('\n'),
     centered,

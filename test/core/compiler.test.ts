@@ -164,3 +164,26 @@ test('a centered image reaches as far below the baseline as above it', { skip },
   const inline = await render('$sum_(i=1)^n x_i$', { inline: true, version: [0, 11] });
   assert.ok(Number(/height="([\d.]+)pt"/.exec(sum)?.[1]) > Number(/height="([\d.]+)pt"/.exec(inline)?.[1]) + 10);
 });
+
+test('text in equations has the text font, variables, numbers and operators the math font', { skip }, async () => {
+  const fonts = { text: ['New Computer Modern'], code: [] };
+  // Before Typst 0.11 the rule is left out, which shows how the math font looks.
+  const withRule = (code: string) => render(code, { fonts, version: [0, 11] });
+  const mathFont = (code: string) => render(code, { fonts, version: [0, 10] });
+  for (const code of ['$"if" x$', '$#[word]$', '$x "a1"$']) assert.notEqual(await withRule(code), await mathFont(code), code);
+  for (const code of ['$sin x + lim_(n -> oo) op("Var") + 12.5$', '$x^2 + a_(i j)$']) assert.equal(await withRule(code), await mathFont(code), code);
+  // A font set in the preamble counts for text in equations too.
+  const preamble = '#set text(font: "Libertinus Serif")';
+  const libertinus = { text: ['Libertinus Serif'], code: [] };
+  assert.equal(await render('$"if"$', { fonts, version: [0, 11], preamble }), await render('$"if"$', { fonts: libertinus, version: [0, 11] }));
+});
+
+test('the text-in-math rule comes after the preamble, from Typst 0.11, with fonts', () => {
+  const fonts = { text: ['Segoe UI'], code: [] };
+  const source = buildSource({ code: 'x' }, { ...style, preamble: '#let a = 1', fonts, version: [0, 11] });
+  const lines = source.source.split('\n');
+  assert.equal(lines[source.preambleStart], '#let a = 1');
+  assert.match(lines[source.snippetStart - 1] ?? '', /typst-doc-comments-operator/);
+  assert.doesNotMatch(buildSource({ code: 'x' }, { ...style, fonts, version: [0, 10] }).source, /typst-doc-comments-operator/);
+  assert.doesNotMatch(buildSource({ code: 'x' }, { ...style, version: [0, 11] }).source, /typst-doc-comments-operator/);
+});

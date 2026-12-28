@@ -38,6 +38,24 @@ function typstStrings(values: readonly string[]): string {
 }
 
 /**
+ * Gives text within equations, such as `$"if" x$` or `$#[word]$`, the font
+ * of the text around them, as the Typst default does with its serif fonts.
+ * Variables, numbers and operators such as `sin` keep the math font.
+ * Operators mark their font list, so that the text in them can tell. Goes
+ * after the preamble, so that its fonts count. Needs context, from Typst 0.11.
+ */
+export const MATH_TEXT_RULE = '#show: body => context { '
+  + 'let outer = text.font; '
+  + 'let fonts(f) = if type(f) == array { f } else { (f,) }; '
+  + 'show math.equation: eq => { '
+  + 'show math.op: it => context { set text(font: fonts(text.font) + ("typst-doc-comments-operator",)); it }; '
+  + 'show text: it => context { '
+  + 'if fonts(text.font).contains("typst-doc-comments-operator") or it.text.match(regex("^[\\d.,\\s]*$")) != none { it } '
+  + 'else { set text(font: outer); it } }; '
+  + 'eq }; '
+  + 'body }';
+
+/**
  * The Typst rules that set the fonts. Unknown families only cause warnings,
  * and Typst falls back to the next one.
  */
