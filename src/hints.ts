@@ -35,12 +35,13 @@ export class Hints {
   tinymistMissing(): void {
     if (vscode.extensions.getExtension(TINYMIST) || this.state.get(TINYMIST_HINT_OFF) || !this.once('tinymist')) return;
     log.info('Tinymist is not installed, so there are no suggestions, signatures or hovers within Typst fences.');
-    const [install, never] = ['Install Tinymist', "Don't Show Again"];
+    const [show, never] = ['Show Tinymist', "Don't Show Again"];
     void vscode.window.showInformationMessage(
       'Typst Doc Comments offers suggestions and documentation within Typst fences with the Tinymist extension.',
-      install, never
+      show, never
     ).then((choice) => {
-      if (choice === install) void vscode.commands.executeCommand('workbench.extensions.installExtension', TINYMIST);
+      // The extension's page, where the user decides whether to install it.
+      if (choice === show) void vscode.commands.executeCommand('extension.open', TINYMIST);
       else if (choice === never) void this.state.update(TINYMIST_HINT_OFF, true);
     });
   }
