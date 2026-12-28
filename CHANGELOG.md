@@ -2,7 +2,16 @@
 
 ## Unreleased
 
-- Inline math is shown on hover in block comments whose lines start without a marker, such as `/* ... */` without stars, Haskell's `{- ... -}` and Lua's `--[[ ... ]]`.
+- Manual rendering: with `typstDocComments.rendering` set to `manual`, Typst and Tinymist run only when you click "Render Typst" in a hover or run "Render Typst at Cursor" (#9).
+- `typstDocComments.background`: `opaque` gives images the theme's background, for example for Live Share guests with another theme (#3). The README describes Live Share (#1).
+- Default strokes of lines, tables and unfilled shapes take the text color, so they are visible in dark themes (#4).
+- At most a few Typst processes run at once, and compiles for cancelled hovers are dropped (#7).
+- Small images are no longer written to disk. The command "Clear Image Cache" deletes rendered images (#8).
+- Images have their Typst source as alt text, shown where an image cannot be loaded (#2).
+- Settings of the wrong type are replaced by a safe value with a warning, instead of breaking hovers (#10).
+- Typst examples inside other code blocks are no longer rendered when hovering over them (#5).
+- If Tinymist rejects its initialization, the extension stops it and tries again later instead of sending further requests (#11).
+- Inline math is shown on hover in block comments whose lines start without a marker (#6), such as `/* ... */` without stars, Haskell's `{- ... -}` and Lua's `--[[ ... ]]`.
 - Fences after Doxygen prefixes such as Fortran's `!>` and C++'s `///<` are recognized when hovering over them.
 
 ## 0.6.1
