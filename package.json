@@ -390,22 +390,6 @@
           "default": "",
           "markdownDescription": "Font of text in rendered snippets, as a comma-separated list such as `Arial, Noto Sans`. Empty for the font in which VS Code shows hovers. Code uses `#editor.fontFamily#`; math keeps Typst's math font."
         },
-        "typstDocComments.background": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "transparent",
-            "opaque"
-          ],
-          "enumDescriptions": [
-            "Transparent, except while hosting a Live Share session: then images have the background of the current theme, so that guests with another theme can read them.",
-            "Images take the background of the hover.",
-            "Images have the background of the current theme, so that they stay readable on other backgrounds."
-          ],
-          "default": "auto",
-          "scope": "window",
-          "description": "Background of rendered images."
-        },
         "typstDocComments.excludeLanguages": {
           "type": "array",
           "items": {

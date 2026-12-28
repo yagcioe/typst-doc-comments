@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- Live Share: while you host a session, images bring the background of your theme, so that guests with another theme can read them (#3). `typstDocComments.background` is now `auto` by default; `transparent` turns this off.
 - Live Share: while you host a session, images are embedded in hovers up to the size VS Code allows, since guests cannot load files on the host (#2). Larger images show their Typst source to guests.
-- Live Share: hosting is now detected; before, Live Share did not answer the extension, so neither of the two points above took effect. While hosting, formulas within a line are plain Markdown images again, since Live Share forwards hovers to guests without their HTML (#2).
+- Live Share: hosting is now detected; before, Live Share did not answer the extension, so the point above did not take effect. While hosting, formulas within a line are plain Markdown images again, since Live Share forwards hovers to guests without their HTML (#2).
 - Images are about half as large, with short ids and the common glyph color set once, so that more of them fit in a hover.
 - Highlighting: text in content within math, such as `$#[word]$` or `$#text(red)[word]$`, has the normal text color instead of the color of math variables.
 - Text within formulas, such as `$"if" x$` or `$#[word]$`, has the font of the text around it. Variables, numbers and operators such as `sin` keep the math font.
@@ -14,7 +13,7 @@
 - Plain text in `typst_render` blocks has the normal text color instead of the comment's or string's color. The comment prefix and the fence keep the comment's color.
 - An open hover closes when the color theme changes, so that no images in the old colors stay on screen. The next hover is rendered in the new colors.
 - Manual rendering: with `typstDocComments.rendering` set to `manual`, Typst and Tinymist run only when you click "Render Typst" in a hover or run "Render Typst at Cursor" (#9).
-- `typstDocComments.background`: `opaque` gives images the theme's background, for example for Live Share guests with another theme (#3). The README describes Live Share (#1).
+- The README describes Live Share (#1). Images are rendered in the host's theme, so guests should use a theme of the same kind (#3).
 - Default strokes of lines, tables and unfilled shapes take the text color, so they are visible in dark themes (#4).
 - At most a few Typst processes run at once, and compiles for cancelled hovers are dropped (#7).
 - Small images are no longer written to disk. The command "Clear Image Cache" deletes rendered images (#8).

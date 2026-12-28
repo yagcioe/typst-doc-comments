@@ -14,16 +14,7 @@ export interface Settings {
   rendering: Rendering;
   /** Font families for text, as a CSS list. Empty for the font of VS Code's user interface. */
   fontFamily: string;
-  /**
-   * Whether images have the theme's background, which keeps them readable on
-   * any other background. `auto` gives it to them while hosting a Live Share
-   * session, whose guests may use another theme.
-   */
-  background: Background;
 }
-
-export type Background = 'auto' | 'transparent' | 'opaque';
-const BACKGROUNDS: readonly Background[] = ['auto', 'transparent', 'opaque'];
 
 export type Rendering = 'automatic' | 'manual';
 const RENDERINGS: readonly Rendering[] = ['automatic', 'manual'];
@@ -35,7 +26,6 @@ export const DEFAULTS: Readonly<Settings> = {
   excludeLanguages: ['markdown', 'typst'],
   rendering: 'automatic',
   fontFamily: '',
-  background: 'auto',
 };
 
 export const MIN_TEXT_SIZE = 4;
@@ -106,12 +96,6 @@ export function validateSettings(read: (key: keyof Settings) => unknown): Valida
     problems.push(`${name('rendering')} must be "automatic" or "manual", not ${JSON.stringify(rendering)}. Using "automatic".`);
   }
 
-  const background = read('background') ?? DEFAULTS.background;
-  const validBackground = BACKGROUNDS.includes(background as Background);
-  if (!validBackground) {
-    problems.push(`${name('background')} must be "auto", "transparent" or "opaque", not ${JSON.stringify(background)}. Using "auto".`);
-  }
-
   const fontFamily = read('fontFamily') ?? DEFAULTS.fontFamily;
   const validFont = typeof fontFamily === 'string';
   if (!validFont) {
@@ -125,7 +109,6 @@ export function validateSettings(read: (key: keyof Settings) => unknown): Valida
       textSize,
       excludeLanguages,
       rendering: validRendering ? (rendering as Rendering) : DEFAULTS.rendering,
-      background: validBackground ? (background as Background) : DEFAULTS.background,
       fontFamily: validFont ? fontFamily : DEFAULTS.fontFamily,
     },
     problems,

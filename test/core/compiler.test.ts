@@ -106,13 +106,8 @@ test('versions are read from typst --version', () => {
   assert.equal(parseVersion('something else'), undefined);
 });
 
-test('an opaque background fills the page, a transparent one does not', () => {
+test('the page is transparent', () => {
   assert.match(buildSource({ code: 'x' }, style).source, /fill: none\)/);
-  assert.match(buildSource({ code: 'x' }, { ...style, background: '#1f1f1f' }).source, /fill: rgb\("#1f1f1f"\)\)/);
-});
-
-test('an opaque background is drawn', { skip }, async () => {
-  assert.match(await render('$x$', { background: '#1f1f1f' }), /fill="#1f1f1f"/);
 });
 
 test('fonts change the text, unknown ones are skipped, the preamble wins', { skip }, async () => {

@@ -12,8 +12,7 @@ const svg = (width: number, height: number, body: string) =>
 const viewBox = (s: string) => /viewBox="([^"]*)"/.exec(s)?.[1];
 
 test('bounds follow groups, symbols, paths, strokes and images', () => {
-  const body = '<path fill="#fff" d="M 0 0v 50h 100v -50Z "/>'
-    + '<g transform="matrix(1 0 0 -1 10 30)"><use xlink:href="#g1" x="5" y="0"/></g>'
+  const body = '<g transform="matrix(1 0 0 -1 10 30)"><use xlink:href="#g1" x="5" y="0"/></g>'
     + '<g transform="translate(40 20)"><path fill="none" stroke="#000" stroke-width="2" d="M 0 0h 10"/></g>'
     + '<g transform="translate(60 10)"><image width="4" height="4"/></g>'
     + '<defs><symbol id="g1" overflow="visible"><path d="M 0 0m 1 -2l 3 0c 0 4 1 8 2 8Z"/></symbol></defs>';
@@ -40,7 +39,7 @@ const skip = spawnSync(typst, ['--version']).status === 0 ? false : 'typst CLI n
 test('Typst output is cropped to its glyphs, with nothing cut', { skip }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'typst-doc-'));
   try {
-    const style = { textSize: 11, textColor: '#cccccc', background: '#1f1f1f', preamble: '' };
+    const style = { textSize: 11, textColor: '#cccccc', preamble: '' };
     for (const code of ['$ A = integral_0^r 2 pi rho dif rho \\ = pi r^2 $', 'Äg *bold* gjpqy', '#line(length: 2cm)\n#rect[a]']) {
       const original = await compile(typst, buildSource({ code }, style), path.join(tmp, 'root'));
       const cropped = cropToInk(original, 1);

@@ -10,7 +10,7 @@ test('unset settings get their defaults', () => {
 });
 
 test('valid settings are kept', () => {
-  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'], rendering: 'manual', background: 'opaque', fontFamily: 'Arial' };
+  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'], rendering: 'manual', fontFamily: 'Arial' };
   assert.deepEqual(validate(settings), { settings: { ...settings, typstPath: '/opt/typst' }, problems: [] });
   assert.equal(validate({ typstPath: '  ' }).settings.typstPath, 'typst');
 });
@@ -56,12 +56,4 @@ test('a font family that is not a string falls back to VS Code\'s font', () => {
   const { settings, problems } = validate({ fontFamily: ['Arial'] });
   assert.equal(settings.fontFamily, '');
   assert.match(problems[0], /"typstDocComments\.fontFamily" must be a string/);
-});
-
-test('the background is auto by default, and auto is valid', () => {
-  assert.equal(validate({}).settings.background, 'auto');
-  assert.equal(validate({ background: 'auto' }).settings.background, 'auto');
-  const { settings, problems } = validate({ background: 'dark' });
-  assert.equal(settings.background, 'auto');
-  assert.match(problems[0], /"auto", "transparent" or "opaque"/);
 });

@@ -41,7 +41,7 @@ const general: Tests = {
     assert.equal(colors.inlineword.text, colors.plainword.text);
     assert.notEqual(colors.mathvar.text, colors.inlineword.text);
   },
-  async 'while hosting Live Share, images bring a background and are embedded up to the hover limit'() {
+  async 'while hosting Live Share, images are embedded up to the hover limit, as Markdown images'() {
     // A matrix of about 40 KB, larger than images embedded otherwise, and an inline formula.
     const document = await vscode.workspace.openTextDocument({
       language: 'javascript',
@@ -55,23 +55,16 @@ const general: Tests = {
       const r = ours(await hover(document.uri, position));
       return r.length && r.join();
     })) || '';
-    const svg = (markdown: string) => Buffer.from(/data:image\/svg\+xml;base64,([^)"]*)/.exec(markdown)?.[1] ?? '', 'base64').toString();
-    // The background is a rectangle the size of the page, in the theme's color.
-    const background = /<path fill="#1f1f1f" d="M 0 0v/;
     try {
       await vscode.commands.executeCommand('liveShareStub.setRole', 0);
       const local = await shown(block);
       assert.match(local, new RegExp(`${IMAGE}file:`), 'a larger image is a file when not hosting');
-      const localInline = await shown(symbol);
-      assert.doesNotMatch(svg(localInline), background);
-      assert.match(localInline, /<img src="data:/, 'within a line, an HTML image centered on the baseline');
+      assert.match(await shown(symbol), /<img src="data:/, 'within a line, an HTML image centered on the baseline');
 
       await vscode.commands.executeCommand('liveShareStub.setRole', 1);
       const hosted = await shown(block);
       assert.match(hosted, new RegExp(`${IMAGE}data:`), 'guests cannot read files on the host');
-      assert.match(svg(hosted), background);
       const hostedInline = await shown(symbol);
-      assert.match(svg(hostedInline), background);
       // Live Share forwards hovers without their HTML.
       assert.match(hostedInline, /!\[Typst: [^\]]*\]\(data:/);
       assert.doesNotMatch(hostedInline, /<img/);

@@ -143,7 +143,6 @@ class Renderer {
     const source = buildSource(snippet, {
       textSize: settings.textSize,
       textColor: textColor(),
-      background: settings.background === 'opaque' || (settings.background === 'auto' && hosting) ? backgroundColor() : undefined,
       preamble: settings.preamble,
       inline,
       // Live Share forwards hovers without their HTML, so guests get Markdown images, which sit on the baseline.
@@ -255,16 +254,6 @@ function fonts(settings: Settings): { text: string[]; code: string[] } {
     text: own.length ? own : interfaceFonts(process.platform),
     code: typeof editor === 'string' ? parseFontFamilies(editor) : [],
   };
-}
-
-/** The background of hovers in the current theme. */
-function backgroundColor(): string {
-  switch (vscode.window.activeColorTheme.kind) {
-    case vscode.ColorThemeKind.Light: return '#ffffff';
-    case vscode.ColorThemeKind.HighContrastLight: return '#ffffff';
-    case vscode.ColorThemeKind.HighContrast: return '#000000';
-    default: return '#1f1f1f';
-  }
 }
 
 function textColor(): string {

@@ -156,16 +156,14 @@ function symbolBoxes(svg: string): Map<string, Box | undefined> {
   return symbols;
 }
 
-/** The bounds of everything an SVG from Typst draws, apart from a page background. */
+/** The bounds of everything an SVG from Typst draws. */
 export function inkBounds(svg: string): Box | undefined {
   const view = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
   if (!view) throw new Unknown('viewBox');
-  const [width, height] = [Number(view[1]), Number(view[2])];
   const symbols = symbolBoxes(svg);
   const stack: Matrix[] = [IDENTITY];
   let defs = 0;
   let box: Box | undefined;
-  let first = true;
   for (const [, closing, name, rest, selfClosing] of svg.matchAll(TAG)) {
     if (name === 'svg') continue;
     if (name === 'defs') {
@@ -180,12 +178,6 @@ export function inkBounds(svg: string): Box | undefined {
     }
     if (closing) continue;
     const attrs = attributes(rest);
-    // Typst draws the page's fill first, as a rectangle as large as the page.
-    const background = first && name === 'path' && !attrs.has('transform') && !attrs.has('stroke')
-      && boxOf(pathPoints(attrs.get('d') ?? ''), IDENTITY);
-    first = false;
-    if (background && background.x0 === 0 && background.y0 === 0
-      && Math.abs(background.x1 - width) < 1e-3 && Math.abs(background.y1 - height) < 1e-3) continue;
     box = union(box, elementBox(name, attrs, stack.at(-1)!, symbols));
   }
   return box;

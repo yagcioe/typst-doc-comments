@@ -13,7 +13,6 @@ export interface Style {
   textSize: number;
   textColor: string;
   /** Color of the page, or none for a transparent one. */
-  background?: string | undefined;
   preamble: string;
   /** Crop tightly, for use within a line of text. */
   inline?: boolean | undefined;
@@ -89,7 +88,7 @@ export function buildSource(snippet: { code: string }, style: Style): Source {
   const edges = style.inline ? ', top-edge: "bounds", bottom-edge: "bounds"' : '';
   const color = `rgb("${style.textColor}")`;
   const setup = [
-    `#set page(width: auto, height: auto, ${page}, fill: ${style.background ? `rgb("${style.background}")` : 'none'})${style.inline && !centered ? '; #set par(leading: 0pt)' : ''}`,
+    `#set page(width: auto, height: auto, ${page}, fill: none)${style.inline && !centered ? '; #set par(leading: 0pt)' : ''}`,
     `#set text(size: ${Number(style.textSize) || 11}pt, fill: ${color}${edges})`,
     ...(style.fonts ? [fontRules(style.fonts.text, style.fonts.code)] : []),
     ...strokeRules(color, style.version),
