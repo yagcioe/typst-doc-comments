@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildSource, formatErrors, compile, hash, type Style } from '../../src/core/compiler';
+import { buildSource, formatErrors, compile, hash, parseVersion, typstVersion, type Style } from '../../src/core/compiler';
 
 const typst = process.env.TYPST_PATH || 'typst';
 const skip = spawnSync(typst, ['--version']).status === 0 ? false : 'typst CLI not found';
@@ -54,7 +54,8 @@ test('missing CLI gives a helpful message', async () => {
 
 test('formatErrors drops warnings', () => {
   const source = buildSource({ code: 'x' }, style);
-  assert.equal(formatErrors('/r/<stdin>:3:1: warning: w\n/r/<stdin>:3:1: error: e\n', source), 'line 1: e');
+  const n = source.snippetStart + 1;
+  assert.equal(formatErrors(`/r/<stdin>:${n}:1: warning: w\n/r/<stdin>:${n}:1: error: e\n`, source), 'line 1: e');
 });
 
 test('hashes depend on the Typst path', () => {
@@ -66,4 +67,41 @@ test('leaves room for glyphs that reach beyond their line', () => {
   // The margin has to grow with the text, and inline images have to fit descenders.
   assert.match(buildSource({ code: 'g' }, style).source, /margin: \(x: 6pt, y: 2pt \+ 0\.6em\)/);
   assert.match(buildSource({ code: '$g$' }, { ...style, inline: true }).source, /bottom-edge: "bounds"/);
+});
+
+/** The fill and stroke of each path in an SVG, in order. */
+const paints = (svg: string) =>
+  Array.from(svg.matchAll(/<path ([^>]*)>/g), ([, attributes]) => {
+    const value = (name: string) => new RegExp(`${name}="([^"]*)"`).exec(attributes ?? '')?.[1];
+    return { fill: value('fill'), stroke: value('stroke') };
+  }).filter((p) => p.fill || p.stroke);
+
+test('default strokes follow the text color, chosen ones stay', { skip }, async () => {
+  const version = await typstVersion(typst, root);
+  const draw = (code: string, preamble = '') => render(code, { textColor: '#cccccc', preamble, version });
+  const curve = version && (version[0] > 0 || version[1] >= 13)
+    ? 'curve(curve.move((0pt, 0pt)), curve.quad((40pt, 80pt), (80pt, 0pt)))'
+    : 'polygon((0pt, 0pt), (40pt, 80pt), (80pt, 0pt))';
+  assert.deepEqual(paints(await draw(`#${curve}`)), [{ fill: 'none', stroke: '#cccccc' }]);
+  assert.deepEqual(paints(await draw('#line(length: 9pt) #line(length: 9pt, stroke: 2pt + red)')), [
+    { fill: 'none', stroke: '#cccccc' }, { fill: 'none', stroke: '#ff4136' },
+  ]);
+  // Filled shapes have no default stroke.
+  assert.deepEqual(paints(await draw('#rect(width: 9pt, height: 9pt, fill: blue)')), [{ fill: '#0074d9', stroke: undefined }]);
+  // Set rules of the preamble win.
+  assert.deepEqual(paints(await draw('#circle(radius: 4pt)', '#set circle(stroke: green)')), [{ fill: 'none', stroke: '#2ecc40' }]);
+});
+
+test('curve rules only for Typst versions that have curve', () => {
+  const source = (version?: readonly [number, number]) => buildSource({ code: 'x' }, { ...style, version }).source;
+  assert.match(source([0, 13]), /#show curve\.where/);
+  assert.doesNotMatch(source([0, 12]), /curve/);
+  assert.doesNotMatch(source(), /curve/);
+  assert.match(source(), /#show rect\.where\(fill: none, stroke: auto\)/);
+});
+
+test('versions are read from typst --version', () => {
+  assert.deepEqual(parseVersion('typst 0.15.1 (unknown commit)'), [0, 15]);
+  assert.deepEqual(parseVersion('typst 1.2.0'), [1, 2]);
+  assert.equal(parseVersion('something else'), undefined);
 });

@@ -14,6 +14,27 @@ export interface Style {
   preamble: string;
   /** Crop tightly, for use within a line of text. */
   inline?: boolean | undefined;
+  /** The version of the Typst CLI, if known. Newer versions support more elements. */
+  version?: Version | undefined;
+}
+
+/** Major and minor version. */
+export type Version = readonly [major: number, minor: number];
+
+const atLeast = (version: Version | undefined, major: number, minor: number) =>
+  version !== undefined && (version[0] > major || (version[0] === major && version[1] >= minor));
+
+/**
+ * Rules that draw default strokes in the text color, which Typst draws in
+ * black. Strokes chosen in the snippet or preamble stay as they are, and
+ * filled shapes, which have no default stroke, keep having none.
+ */
+function strokeRules(color: string, version: Version | undefined): string[] {
+  const shapes = ['rect', 'square', 'circle', 'ellipse', 'polygon', ...(atLeast(version, 0, 13) ? ['curve'] : [])];
+  return [
+    `#set line(stroke: ${color}); #set table(stroke: ${color})`,
+    shapes.map((shape) => `#show ${shape}.where(fill: none, stroke: auto): set ${shape}(stroke: ${color})`).join('; '),
+  ];
 }
 
 export interface Source {
@@ -32,9 +53,11 @@ export function buildSource(snippet: { code: string }, style: Style): Source {
     ? 'margin: (x: 1pt, top: 2pt, bottom: 0.5pt)'
     : 'margin: (x: 6pt, y: 2pt + 0.6em)';
   const edges = style.inline ? ', top-edge: "bounds", bottom-edge: "bounds"' : '';
+  const color = `rgb("${style.textColor}")`;
   const setup = [
     `#set page(width: auto, height: auto, ${page}, fill: none)${style.inline ? '; #set par(leading: 0pt)' : ''}`,
-    `#set text(size: ${Number(style.textSize) || 11}pt, fill: rgb("${style.textColor}")${edges})`,
+    `#set text(size: ${Number(style.textSize) || 11}pt, fill: ${color}${edges})`,
+    ...strokeRules(color, style.version),
   ];
   const preambleLines = style.preamble.trim() ? style.preamble.split(/\r\n|\n|\r/) : [];
   return {
@@ -94,6 +117,31 @@ export async function compile(typstPath: string, source: Source, root: string): 
     child.stdin?.on('error', () => {});
     child.stdin?.end(source.source);
   });
+}
+
+const versions = new Map<string, Promise<Version | undefined>>();
+
+/** Reads the version from the output of `typst --version`. */
+export function parseVersion(output: string): Version | undefined {
+  const m = /^typst (\d+)\.(\d+)/m.exec(output);
+  return m ? [Number(m[1]), Number(m[2])] : undefined;
+}
+
+/**
+ * The version of the Typst CLI, run in `root` as compile does. Undefined if it
+ * cannot be run, in which case it is asked again next time.
+ */
+export function typstVersion(typstPath: string, root: string): Promise<Version | undefined> {
+  let version = versions.get(typstPath);
+  if (!version) {
+    version = mkdir(root, { recursive: true }).then(() => new Promise<Version | undefined>((resolve) => {
+      execFile(typstPath, ['--version'], { cwd: root, timeout: TIMEOUT_MS, windowsHide: true, encoding: 'utf8' },
+        (error, stdout) => resolve(error ? undefined : parseVersion(stdout)));
+    }));
+    versions.set(typstPath, version);
+    void version.then((v) => { if (!v) versions.delete(typstPath); });
+  }
+  return version;
 }
 
 export function hash(typstPath: string, source: string): string {

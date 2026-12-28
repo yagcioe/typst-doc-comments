@@ -36,6 +36,8 @@ Other fences, including ```` ```typst ````, stay source code.
 
 Every line of a fenced block must start with the same comment prefix as its opening line. Blank lines may omit trailing spaces.
 
+Text, and strokes that Typst would draw in black, such as lines, tables and the outlines of unfilled shapes, take the color of the editor's text, so that they stay visible in dark themes. Colors you choose yourself are kept. A stroke given only as a thickness, such as `stroke: 2pt`, is black; write `stroke: 2pt + text.fill` inside `#context` to follow the theme.
+
 ## Suggestions and highlighting
 
 With the [Tinymist](https://marketplace.visualstudio.com/items?itemName=myriad-dreamin.tinymist) extension installed, ```` ```typst_render ```` blocks get completion, parameter hints and documentation on hover. Definitions from the preamble are included. The code and inline math are also highlighted, using Tinymist's grammar and the colors of your theme.

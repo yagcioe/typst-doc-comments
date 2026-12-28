@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, type Snippet } from './core/parser';
-import { TypstError, buildSource, compile, hash } from './core/compiler';
+import { TypstError, buildSource, compile, hash, typstVersion } from './core/compiler';
 import { PromiseCache } from './core/cache';
 import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
@@ -67,6 +67,7 @@ class Renderer {
       textColor: textColor(),
       preamble: settings.preamble,
       inline,
+      version: await typstVersion(typstPath, this.root),
     });
     const key = hash(typstPath, source.source);
     return this.cache.get(key, async () => {
