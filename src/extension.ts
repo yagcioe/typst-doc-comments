@@ -1,17 +1,25 @@
 import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, type Snippet } from './core/parser';
 import { TypstError, buildSource, compile, hash, typstVersion } from './core/compiler';
 import { PromiseCache } from './core/cache';
+import { Cancelled, JobQueue } from './core/queue';
 import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
 import { HoverIntegration } from './integration';
 
-/** A rendered snippet: a file URI, and a data URI if the image is small. */
+/**
+ * A rendered snippet. A small one is kept in memory and written to a file only
+ * when a hover has no room left for it; a large one is written at once.
+ */
 interface Image {
-  file: string;
+  key: string;
+  /** Data URI of a small image. */
   data?: string | undefined;
+  /** URI of the image file, once it has been written. */
+  file?: Promise<string> | undefined;
 }
 
 const CACHE_SIZE = 200;
@@ -19,12 +27,15 @@ const CACHE_SIZE = 200;
 const MAX_INLINE_SVG = 20_000;
 const MAX_INLINE_TOTAL = 60_000;
 const MAX_IMAGE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// Typst uses several threads itself.
+const MAX_COMPILERS = Math.max(2, Math.min(4, Math.floor(os.availableParallelism() / 2)));
 
 /** Turns snippets into hover sections. */
 class Renderer {
   readonly root: string;
   readonly images: string;
-  readonly cache = new PromiseCache<Image>(CACHE_SIZE);
+  private readonly cache = new PromiseCache<Image>(CACHE_SIZE);
+  private readonly queue = new JobQueue(MAX_COMPILERS);
 
   constructor(storage: string) {
     this.root = path.join(storage, 'root');
@@ -32,11 +43,11 @@ class Renderer {
   }
 
   /** A snippet on its own. */
-  async render(snippet: Snippet, settings: Settings): Promise<vscode.MarkdownString> {
+  async render(snippet: Snippet, settings: Settings, token?: vscode.CancellationToken): Promise<vscode.MarkdownString> {
     const markdown = new vscode.MarkdownString();
     try {
-      const { data, file } = await this.image(snippet, settings);
-      markdown.appendMarkdown(`![Typst](${data ?? file})`);
+      const image = await this.image(snippet, settings, false, token);
+      markdown.appendMarkdown(`![Typst](${image.data ?? await this.file(image)})`);
     } catch (error) {
       markdown.appendCodeblock(errorText(error), 'text');
     }
@@ -44,23 +55,30 @@ class Renderer {
   }
 
   /** Markdown with its snippets replaced by images. */
-  async renderDoc(lines: readonly string[], settings: Settings): Promise<string> {
+  async renderDoc(lines: readonly string[], settings: Settings, token?: vscode.CancellationToken): Promise<string> {
     const snippets = extractAll(lines);
     const images = await Promise.all(snippets.map((snippet) =>
-      this.image(snippet, settings, snippet.inline).catch((error: unknown) => ({ error }))
+      this.image(snippet, settings, snippet.inline, token).catch((error: unknown) => ({ error }))
     ));
     let budget = MAX_INLINE_TOTAL;
-    const replacements = images.map((image) => {
+    const replacements = await Promise.all(images.map(async (image) => {
       if ('error' in image) return `\`${errorText(image.error).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
-      if (!image.data || image.data.length > budget) return `![Typst](${image.file})`;
-      budget -= image.data.length;
-      return `![Typst](${image.data})`;
-    });
+      if (image.data && image.data.length <= budget) {
+        budget -= image.data.length;
+        return `![Typst](${image.data})`;
+      }
+      return `![Typst](${await this.file(image)})`;
+    }));
     return replaceSnippets(lines, snippets, replacements);
   }
 
-  /** @param inline whether the image goes within a line of text */
-  async image(snippet: Snippet, settings: Settings, inline?: boolean): Promise<Image> {
+  /**
+   * Compiles a snippet, or returns it from the cache. Compiles wait in a
+   * queue, from which they are dropped if every hover that needs them has been
+   * cancelled.
+   * @param inline whether the image goes within a line of text
+   */
+  async image(snippet: Snippet, settings: Settings, inline?: boolean, token?: vscode.CancellationToken): Promise<Image> {
     const { typstPath } = settings;
     const source = buildSource(snippet, {
       textSize: settings.textSize,
@@ -70,18 +88,43 @@ class Renderer {
       version: await typstVersion(typstPath, this.root),
     });
     const key = hash(typstPath, source.source);
-    return this.cache.get(key, async () => {
-      const svg = await compile(typstPath, source, this.root);
-      const file = path.join(this.images, `${key}.svg`);
-      await fs.mkdir(this.images, { recursive: true });
-      await fs.writeFile(file, svg);
-      return {
-        file: vscode.Uri.file(file).toString(),
-        data: svg.length <= MAX_INLINE_SVG
-          ? `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
-          : undefined,
-      };
-    });
+    for (let attempt = 0; ; attempt++) {
+      const image = this.cache.get(key, () => this.queue.add(key, async () => {
+        const svg = await compile(typstPath, source, this.root);
+        if (svg.length <= MAX_INLINE_SVG) return { key, data: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` };
+        return { key, file: this.write(key, svg) };
+      }));
+      this.queue.hold(key, token);
+      try {
+        return await image;
+      } catch (error) {
+        // Dropped for another hover that was cancelled just before: try again.
+        if (!(error instanceof Cancelled) || token?.isCancellationRequested || attempt > 0) throw error;
+      }
+    }
+  }
+
+  /** The file URI of an image, writing the file if needed. */
+  private file(image: Image): Promise<string> {
+    if (!image.file) {
+      const data = image.data ?? '';
+      image.file = this.write(image.key, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
+      image.file.catch(() => { image.file = undefined; });
+    }
+    return image.file;
+  }
+
+  private async write(key: string, svg: string | Buffer): Promise<string> {
+    const file = path.join(this.images, `${key}.svg`);
+    await fs.mkdir(this.images, { recursive: true });
+    await fs.writeFile(file, svg);
+    return vscode.Uri.file(file).toString();
+  }
+
+  /** Deletes all image files and forgets the rendered images. */
+  async clear(): Promise<void> {
+    this.cache.clear();
+    await fs.rm(this.images, { recursive: true, force: true });
   }
 
   /** Deletes images left behind by earlier sessions. */
@@ -133,8 +176,8 @@ class TypstHoverProvider implements vscode.HoverProvider {
       const { start, end } = snippet.range;
       const range = new vscode.Range(start.line, start.character, end.line, end.character);
       const context = this.intellisense.available ? this.intellisense.context(document, position) : undefined;
-      if (!context) return new vscode.Hover(await this.renderer.render(snippet, settings), range);
-      const [image, docs] = await Promise.all([this.renderer.render(snippet, settings), this.intellisense.hover(context)]);
+      if (!context) return new vscode.Hover(await this.renderer.render(snippet, settings, token), range);
+      const [image, docs] = await Promise.all([this.renderer.render(snippet, settings, token), this.intellisense.hover(context)]);
       // VS Code asks again only outside the range, and each word has its own docs.
       return new vscode.Hover([image, ...docs], document.getWordRangeAtPosition(position));
     }
@@ -143,7 +186,7 @@ class TypstHoverProvider implements vscode.HoverProvider {
     if (!word || this.integration.covers(document)) return undefined;
     const docs = await this.symbolDocs(document.uri, position, token);
     if (!docs.length || token.isCancellationRequested) return undefined;
-    const rendered = await Promise.all(docs.map((d) => this.renderer.renderDoc(d, settings)));
+    const rendered = await Promise.all(docs.map((d) => this.renderer.renderDoc(d, settings, token)));
     return new vscode.Hover(rendered.map((r) => new vscode.MarkdownString(r)), word);
   }
 
@@ -210,7 +253,7 @@ export function activate(context: vscode.ExtensionContext): void {
   void renderer.cleanUp();
   const intellisense = new Intellisense(renderer.root, context.globalState);
   const integration = new HoverIntegration(
-    (lines, document) => renderer.renderDoc(lines, getSettings(document)),
+    (lines, document, token) => renderer.renderDoc(lines, getSettings(document), token),
     (document, position, token) => definitionDocs(document.uri, position, token),
     isEnabled
   );
@@ -222,7 +265,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerCompletionItemProvider(selector, intellisense),
     vscode.languages.registerSignatureHelpProvider(selector, intellisense, '(', ','),
     vscode.workspace.onDidChangeTextDocument((event) => void intellisense.onType(event)),
-    vscode.window.onDidChangeActiveTextEditor((editor) => intellisense.prepare(editor?.document))
+    vscode.window.onDidChangeActiveTextEditor((editor) => intellisense.prepare(editor?.document)),
+    vscode.commands.registerCommand('typstDocComments.clearImageCache', async () => {
+      await renderer.clear();
+      void vscode.window.showInformationMessage('Typst Doc Comments: Deleted the rendered images.');
+    })
   );
   intellisense.prepare(vscode.window.activeTextEditor?.document);
 }

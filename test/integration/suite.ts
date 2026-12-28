@@ -15,6 +15,26 @@ const { publisher, name } = JSON.parse(fs.readFileSync(path.join(repo, 'package.
 
 /** Tests that need no particular language server. */
 const general: Tests = {
+  async 'small images stay in memory, large ones are written, the cache can be cleared'() {
+    const images = path.join(env('TEST_PROFILE'), 'User', 'globalStorage', `${publisher}.${name}`.toLowerCase(), 'images');
+    const files = () => (fs.existsSync(images) ? fs.readdirSync(images).length : 0);
+    const before = files();
+    // A formula no other test renders, so that it is not cached yet.
+    const small = await vscode.workspace.openTextDocument({ language: 'lua', content: `-- \`$x_(${Date.now()})$\`` });
+    const shown = ours(await hover(small.uri, new vscode.Position(0, 6)));
+    assert.match(shown[0] ?? '', /data:image\/svg\+xml/);
+    assert.equal(files(), before, 'a small image was written to a file');
+
+    const large = await vscode.workspace.openTextDocument({
+      language: 'lua',
+      content: `-- \`\`\`typst_render\n-- $ #math.mat(..range(${20 + (Date.now() % 5)}).map(i => range(20).map(j => $a_(#i #j)$))) $\n-- \`\`\``,
+    });
+    assert.match(ours(await hover(large.uri, new vscode.Position(1, 5)))[0] ?? '', /\(file:.*\.svg\)/);
+    assert.equal(files(), before + 1);
+
+    await vscode.commands.executeCommand('typstDocComments.clearImageCache');
+    assert.equal(files(), 0);
+  },
   async 'excluded languages'() {
     const document = await vscode.workspace.openTextDocument({ language: 'markdown', content: '# `$x^2$`' });
     assert.deepEqual(ours(await hover(document.uri, new vscode.Position(0, 5))), []);

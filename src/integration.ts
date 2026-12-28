@@ -84,7 +84,9 @@ export class HoverIntegration implements vscode.Disposable {
   private readonly timer: NodeJS.Timeout;
 
   constructor(
-    private readonly render: (lines: string[], document: vscode.TextDocument) => Promise<string>,
+    private readonly render: (
+      lines: string[], document: vscode.TextDocument, token: vscode.CancellationToken
+    ) => Promise<string>,
     private readonly findDocs: (
       document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken
     ) => Promise<string[][]>,
@@ -148,13 +150,13 @@ export class HoverIntegration implements vscode.Disposable {
     if (!server.rewritesDocs) {
       await Promise.all(contents.map(async (content) => {
         const lines = splitLines(content.value);
-        if (extractAll(lines).length) content.value = await this.render(lines, document);
+        if (extractAll(lines).length) content.value = await this.render(lines, document, token);
       }));
       return;
     }
     const docs = await this.findDocs(document, position, token);
     if (!docs.length) return;
-    const rendered = (await Promise.all(docs.map((d) => this.render(d, document)))).join('\n\n---\n\n');
+    const rendered = (await Promise.all(docs.map((d) => this.render(d, document, token)))).join('\n\n---\n\n');
     // The signature comes first, then a rule, then the documentation.
     const content = contents.find((c) => SEPARATOR.test(c.value));
     if (content) content.value = `${content.value.split(SEPARATOR, 1)[0]}\n\n---\n\n${rendered}`;

@@ -64,6 +64,12 @@ This uses the server that comes with Tinymist, in a process of its own that star
 | `typstDocComments.textSize` | `11` | Text size in points |
 | `typstDocComments.excludeLanguages` | `["markdown", "typst"]` | Languages without Typst hovers |
 
+## Commands
+
+| Command | |
+| --- | --- |
+| Typst Doc Comments: Clear Image Cache | Deletes rendered images. Small images are kept in memory and written to disk only when a hover has no room for them; files older than a week are deleted at startup. |
+
 ## Limitations
 
 - Snippets cannot read project files. They can import packages from Typst Universe, which the CLI downloads on first use.

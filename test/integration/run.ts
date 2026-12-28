@@ -35,7 +35,9 @@ fs.writeFileSync(path.join(profile, 'User/settings.json'), JSON.stringify({
 }));
 const port = Number(process.env.TEST_CDP_PORT || 9333);
 const log = path.join(profile, 'result.txt');
-const env: NodeJS.ProcessEnv = { ...process.env, TEST_CDP_PORT: String(port), TEST_LOG: log, TEST_LAUNCHED: String(Date.now()) };
+const env: NodeJS.ProcessEnv = {
+  ...process.env, TEST_CDP_PORT: String(port), TEST_LOG: log, TEST_LAUNCHED: String(Date.now()), TEST_PROFILE: profile,
+};
 delete env.ELECTRON_RUN_AS_NODE;
 for (const name of Object.keys(env)) if (name.startsWith('VSCODE_') && name !== 'VSCODE_PATH') delete env[name];
 const result = spawnSync(exe, [

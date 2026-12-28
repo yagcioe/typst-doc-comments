@@ -4,6 +4,10 @@ export class PromiseCache<T> {
 
   constructor(readonly capacity: number) {}
 
+  clear(): void {
+    this.entries.clear();
+  }
+
   get(key: string, create: () => Promise<T>): Promise<T> {
     let entry = this.entries.get(key);
     if (entry) {

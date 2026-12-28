@@ -46,6 +46,13 @@
     "workspace"
   ],
   "contributes": {
+    "commands": [
+      {
+        "command": "typstDocComments.clearImageCache",
+        "title": "Clear Image Cache",
+        "category": "Typst Doc Comments"
+      }
+    ],
     "grammars": [
       {
         "scopeName": "typst-doc-comments.comment",
