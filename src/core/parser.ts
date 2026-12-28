@@ -39,7 +39,8 @@ interface ReadFence extends Snippet {
 
 export const MAX_LINES = 200;
 
-const FENCE = /^([\s/!*#\-;%']*)(`{3,})([^`]*)$/;
+// The prefix may contain the markers of LINE_MARKER, such as Doxygen's `!>` and `///<`.
+const FENCE = /^([\s/!*#\-;%'<>]*)(`{3,})([^`]*)$/;
 const INLINE = /(?<!`)`(\$[^`]*[^`\s$][^`]*\$)`(?!`)/g;
 
 // Markers that also occur as operators or string quotes only count when
@@ -117,10 +118,35 @@ export function findSnippetAt(lines: readonly string[], pos: Pos): Snippet | und
     }
   }
   const line = lines[pos.line] ?? '';
-  if (!LINE_COMMENT.test(line) && !BLOCK_COMMENT.test(line)) return undefined;
-  return inlineSnippets(line, pos.line).find(
-    ({ range }) => pos.character >= range.start.character && pos.character <= range.end.character
+  const end = LINE_COMMENT.test(line) || BLOCK_COMMENT.test(line) ? line.length : blockCommentEnd(lines, pos.line);
+  if (end === undefined) return undefined;
+  return inlineSnippets(line, pos.line).find(({ range }) =>
+    range.end.character <= end && pos.character >= range.start.character && pos.character <= range.end.character
   );
+}
+
+/**
+ * If line `n` lies in a block comment that was opened at the start of a line,
+ * returns the column where the comment ends on line `n`, or the length of the
+ * line if it continues. Covers comments whose lines have no marker, such as
+ * `{- ... -}` or `/* ... *\/` without stars.
+ */
+function blockCommentEnd(lines: readonly string[], n: number): number | undefined {
+  const current = lines[n] ?? '';
+  for (let i = n; i >= Math.max(0, n - MAX_LINES); i--) {
+    const line = lines[i] ?? '';
+    const delimiters = BLOCK_DELIMITERS.find(([open]) => line.trimStart().startsWith(open));
+    if (!delimiters) continue;
+    // Only the nearest opening counts: if it was closed, line n is code.
+    const [open, close] = delimiters;
+    const afterOpen = line.indexOf(open) + open.length;
+    for (let j = i; j < n; j++) {
+      if ((lines[j] ?? '').indexOf(close, j === i ? afterOpen : 0) >= 0) return undefined;
+    }
+    const end = current.indexOf(close, i === n ? afterOpen : 0);
+    return end < 0 ? current.length : end;
+  }
+  return undefined;
 }
 
 /**

@@ -14,7 +14,12 @@ if (!exe) throw new Error('Set VSCODE_PATH to the VS Code executable.');
 const repo = path.resolve(__dirname, '../../..');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'typst-vscode-'));
 const workspace = path.join(profile, 'workspace');
-fs.cpSync(path.join(repo, 'test/fixtures'), workspace, { recursive: true });
+// The workspace has a folder per language, with the fixture of its tests.
+const languages = path.join(repo, 'test/languages');
+for (const language of fs.readdirSync(languages)) {
+  const fixture = path.join(languages, language, 'fixture');
+  if (fs.existsSync(fixture)) fs.cpSync(fixture, path.join(workspace, language), { recursive: true });
+}
 fs.mkdirSync(path.join(profile, 'User'));
 fs.writeFileSync(path.join(profile, 'User/settings.json'), JSON.stringify({
   'typstDocComments.typstPath': process.env.TYPST_PATH || 'typst',

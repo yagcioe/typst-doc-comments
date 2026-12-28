@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { TinymistClient } from '../src/core/lsp';
+import { TinymistClient } from '../../src/core/lsp';
 
 /** A client without a server process, for testing parts of it. */
 function bareClient(fields: object): TinymistClient {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Inline math is shown on hover in block comments whose lines start without a marker, such as `/* ... */` without stars, Haskell's `{- ... -}` and Lua's `--[[ ... ]]`.
+- Fences after Doxygen prefixes such as Fortran's `!>` and C++'s `///<` are recognized when hovering over them.
+
 ## 0.6.1
 
 - New icon.

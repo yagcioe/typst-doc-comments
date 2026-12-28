@@ -1,39 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitLines, findSnippetAt, findFenceBody, embedFence, extractAll, findDoc, replaceSnippets } from '../src/core/parser';
+import { splitLines, findSnippetAt, findFenceBody, embedFence, extractAll, findDoc, replaceSnippets } from '../../src/core/parser';
 
 const at = (text: string, line: number, character = 0) => findSnippetAt(splitLines(text), { line, character });
-const docs = (text: string, line: number) => extractAll(findDoc(splitLines(text), line)).map((s) => s.code);
+const rendered = (text: string, line: number) => {
+  const doc = findDoc(splitLines(text), line);
+  const snippets = extractAll(doc);
+  return replaceSnippets(doc, snippets, snippets.map((s) => `<${s.code}>`));
+};
 
 const F = '```';
-const styles: Record<string, [prefix: string, before: string, after?: string]> = {
-  'Rust ///': ['/// ', ''],
-  'Rust //!': ['//! ', ''],
-  'JSDoc': [' * ', '/**\n', '\n */'],
-  'Python docstring': ['    ', 'def f():\n    r"""Doc.\n', '\n    """'],
-  'Go //': ['// ', ''],
-  'Lua/Haskell --': ['-- ', ''],
-  'indented ///': ['    /// ', ''],
-};
-for (const [name, [p, before, after = '']] of Object.entries(styles)) {
-  for (const eol of ['\n', '\r\n']) {
-    test(`${name}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
-      const body = [`${p}${F}typst_render`, `${p}x^2`, p.trimEnd(), `${p}  + y`, `${p}${F}`].join('\n');
-      const text = (before + body + after).replace(/\n/g, eol);
-      const first = before.split('\n').length - 1;
-      for (let i = 0; i < 5; i++) {
-        const s = at(text, first + i);
-        assert.equal(s?.code, 'x^2\n\n  + y');
-        assert.deepEqual(s?.range, {
-          start: { line: first, character: p.length },
-          end: { line: first + 4, character: p.length + 3 },
-        });
-      }
-      assert.equal(at(text, first + 5), undefined);
-    });
-  }
-}
-
 test('only typst_render fences are snippets', () => {
   assert.equal(at(`// ${F}typst_render\n// = A\n// ${F}`, 1)?.code, '= A');
   for (const lang of ['typst', 'typ', 'typm']) assert.equal(at(`// ${F}${lang}\n// = A\n// ${F}`, 1), undefined);
@@ -82,38 +58,6 @@ test('extractAll finds fences and inline math, skipping other fences', () => {
   assert.deepEqual(extractAll(splitLines(md)).map((s) => s.code), ['$a$', 'b', '$c$']);
 });
 
-test('comment above, skipping attributes and decorators', () => {
-  assert.deepEqual(docs('/// `$x$`\n#[inline]\nfn f() {}', 2), ['$x$']);
-  assert.deepEqual(docs('/// `$x$`\n#[cfg(any(\n    test,\n    feature = "a)"\n))]\n#[inline]\nfn f() {}', 6), ['$x$']);
-  assert.deepEqual(docs('/**\n * `$x$`\n */\n@Component({\n  a: [1],\n})\nclass A {}', 6), ['$x$']);
-  assert.deepEqual(docs('/** `$x$` */\n[[nodiscard]]\nint f();', 2), ['$x$']);
-  assert.deepEqual(docs('# `$x$`\n@cache\ndef f(): pass', 2), ['$x$']);
-  assert.deepEqual(docs('{- | `$x$`\n-}\nf = 1', 2), ['$x$']);
-});
-
-test('comment must be directly above and belong to the definition', () => {
-  assert.deepEqual(docs('/// `$x$`\n\nfn f() {}', 2), []);
-  assert.deepEqual(docs('/// `$x$`\nfn e() {}\nfn f() {}', 2), []);
-  assert.deepEqual(docs('int a; /* `$x$` */\nint f();', 1), []);
-  assert.deepEqual(docs('# `$x$`\n@cache\ndef e(): return (1)\ndef f(): pass', 3), []);
-  assert.deepEqual(docs('fn f() {}', 0), []);
-});
-
-test('Python docstring below', () => {
-  assert.deepEqual(docs('def f(a):\n    r"""Doc `$x$`."""', 0), ['$x$']);
-  assert.deepEqual(
-    docs(`# note\nasync def f(\n    a: int = (1),  # c:\n) -> dict[str, int]:\n    r'''\n    ${F}typst_render\n    a\n\n    b\n    ${F}\n    '''\n    x = '\`$no$\`'`, 1),
-    ['a\n\nb']
-  );
-  assert.deepEqual(docs('def f():\n    x = r"""`$x$`"""', 0), []);
-});
-
-const rendered = (text: string, line: number) => {
-  const doc = findDoc(splitLines(text), line);
-  const snippets = extractAll(doc);
-  return replaceSnippets(doc, snippets, snippets.map((s) => `<${s.code}>`));
-};
-
 test('snippets are replaced in place, without comment markers', () => {
   const expected = 'A <$a$> b <$c$>.\n\n\n<x>\n\nEnd';
   const body = ['A `$a$` b `$c$`.', '', `${F}typst_render`, 'x', F, 'End'];
@@ -124,13 +68,23 @@ test('snippets are replaced in place, without comment markers', () => {
   assert.equal(rendered(`/*\n${prefixed('  ')}\n*/\nf()`, 8).trim(), expected);
 });
 
-test('list bullets, tags and docstring lines keep their structure', () => {
-  assert.equal(rendered('/*\n  `$x$`\n  * a\n*/\nf()', 4).trim(), '<$x$>\n* a');
-  assert.equal(rendered('/**\n * `$x$`\n * @param a\n */\nf()', 4).trim(), '<$x$>  \n@param a');
-  assert.equal(
-    rendered(`def f():\n    r"""Doc \`$x$\`.\n\n    Args:\n        a: b\n\n        ${F}typst_render\n        y\n        ${F}\n    """`, 0).trimEnd(),
-    'Doc <$x$>.  \n\nArgs:  \n    a: b  \n\n\n   <y>'
-  );
+test('inline math in block comments whose lines have no marker', () => {
+  for (const [open, close] of [['/*', '*/'], ['{-', '-}'], ['--[[', ']]']]) {
+    const source = splitLines(`${open} a\n  \`$x$\` ${close} \`$y$\`\n  \`$z$\`\n${open}\n\n  \`$w$\``);
+    const at = (line: number, character: number) => findSnippetAt(source, { line, character })?.code;
+    assert.equal(at(1, 4), '$x$', open);
+    assert.equal(at(1, 8 + close.length), undefined, `${open}: after the comment`);
+    assert.equal(at(2, 4), undefined, `${open}: after a closed comment`);
+    assert.equal(at(5, 4), '$w$', `${open}: in an unclosed comment`);
+  }
+  // Only comments opened at the start of a line count.
+  assert.equal(findSnippetAt(splitLines('x = "/*"\n  `$x$`'), { line: 1, character: 4 }), undefined);
+});
+
+test('inline math in code next to a definition is not documentation', () => {
+  for (const text of ['x = `$pi$`\ndef area(r):', 'let s = "`$pi$`";\nfn area() {}', 'int a; // `$pi$`\nint area();']) {
+    assert.deepEqual(findDoc(splitLines(text), 1), [], text);
+  }
 });
 
 test('fence body under the cursor, also when empty', () => {

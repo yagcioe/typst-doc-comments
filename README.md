@@ -84,6 +84,8 @@ npm run test:integration  # in a real VS Code; set VSCODE_PATH, see test/integra
 npm run package           # creates the .vsix
 ```
 
+Tests that concern no particular language are in `test/core`. Each language has a folder in `test/languages` with its doc comment styles, and some with tests in VS Code (`integration.ts`) and the files they use (`fixture/`). To support another language, add a folder with a `<language>.test.ts` that calls `testSamples` from `test/languages/helpers.ts`.
+
 ### Releasing
 
 1. Add a section such as `## 0.7.0` to `CHANGELOG.md` and commit it.

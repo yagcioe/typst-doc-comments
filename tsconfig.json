@@ -18,5 +18,5 @@
     "skipLibCheck": true
   },
   "include": ["src", "test"],
-  "exclude": ["test/fixtures"]
+  "exclude": ["test/languages/*/fixture"]
 }

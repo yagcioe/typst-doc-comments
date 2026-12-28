@@ -377,12 +377,12 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p .",
+    "compile": "node -e \"require('fs').rmSync('out', { recursive: true, force: true })\" && tsc -p .",
     "watch": "tsc -p . --watch",
     "typecheck": "tsc -p . --noEmit",
     "vscode:prepublish": "npm run compile",
     "pretest": "npm run compile",
-    "test": "node --test out/test/parser.test.js out/test/languages.test.js out/test/compiler.test.js out/test/lsp.test.js",
+    "test": "node --test \"out/test/**/*.test.js\"",
     "pretest:integration": "npm run compile",
     "test:integration": "node out/test/integration/run.js",
     "package": "npx --yes @vscode/vsce@2.32.0 package"

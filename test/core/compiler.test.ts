@@ -4,11 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildSource, formatErrors, compile, hash, type Style } from '../src/core/compiler';
-import { PromiseCache } from '../src/core/cache';
-
-// Compiled to out/test.
-const repo = path.resolve(__dirname, '../..');
+import { buildSource, formatErrors, compile, hash, type Style } from '../../src/core/compiler';
 
 const typst = process.env.TYPST_PATH || 'typst';
 const skip = spawnSync(typst, ['--version']).status === 0 ? false : 'typst CLI not found';
@@ -61,29 +57,8 @@ test('formatErrors drops warnings', () => {
   assert.equal(formatErrors('/r/<stdin>:3:1: warning: w\n/r/<stdin>:3:1: error: e\n', source), 'line 1: e');
 });
 
-test('cache shares promises, evicts the oldest and drops failures', async () => {
-  const cache = new PromiseCache<number>(2);
-  let calls = 0;
-  const make = async () => ++calls;
-  assert.equal(cache.get('a', make), cache.get('a', make));
-  cache.get('b', make);
-  cache.get('a', make);
-  cache.get('c', make);
-  assert.deepEqual([...cache.entries.keys()], ['a', 'c']);
-  await assert.rejects(cache.get('x', async () => { throw new Error('no'); }));
-  assert.equal(cache.entries.has('x'), false);
+test('hashes depend on the Typst path', () => {
   assert.notEqual(hash('a', 's'), hash('b', 's'));
-});
-
-const cargo = spawnSync('cargo', ['--version']).status === 0;
-test('cargo test --doc ignores Typst fences', { skip: cargo ? false : 'cargo not found' }, () => {
-  const result = spawnSync('cargo', ['test', '--doc', '--offline'], {
-    cwd: path.join(repo, 'test', 'fixtures', 'rust'),
-    env: { ...process.env, CARGO_TARGET_DIR: path.join(tmp, 'target') },
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /running 0 tests/);
 });
 
 test('leaves room for glyphs that reach beyond their line', () => {
