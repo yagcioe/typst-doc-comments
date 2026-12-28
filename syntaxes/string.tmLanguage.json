@@ -78,7 +78,47 @@
       "end": "\\$",
       "patterns": [
         {
+          "include": "#mathContent"
+        },
+        {
           "include": "source.typst#math"
+        }
+      ]
+    },
+    "mathContent": {
+      "comment": "Content within math, such as #[text] or #text(red)[text], is text, which themes show in the normal text color rather than as a variable.",
+      "name": "meta.embedded.inline.typst",
+      "begin": "(#)(?:([\\p{L}_][\\p{L}\\p{N}_.-]*)(\\([^()]*\\))?)?(\\[)",
+      "end": "\\]",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.hash.typst"
+        },
+        "2": {
+          "name": "entity.name.function.typst"
+        },
+        "3": {
+          "patterns": [
+            {
+              "include": "source.typst#callArgs"
+            }
+          ]
+        },
+        "4": {
+          "name": "meta.brace.square.typst"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "meta.brace.square.typst"
+        }
+      },
+      "patterns": [
+        {
+          "include": "source.typst#contentBlock"
+        },
+        {
+          "include": "source.typst#markup"
         }
       ]
     }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Highlighting: text in content within math, such as `$#[word]$` or `$#text(red)[word]$`, has the normal text color instead of the color of math variables.
 - Text within formulas, such as `$"if" x$` or `$#[word]$`, has the font of the text around it. Variables, numbers and operators such as `sin` keep the math font.
 - `typst_render` blocks are cropped to what they draw, so they line up with the text around them, without the margin that kept descenders and accents from being cut.
 - Formulas within a line of text sit on its baseline. Before, the lowest part of the image, such as a subscript, sat there, which raised the formula. Hovers now allow HTML for this; text that looks like a tag, such as `Vec<T>`, still shows as text. Needs Typst 0.11 or later.
