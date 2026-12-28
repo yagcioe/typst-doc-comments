@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The output channel "Typst Doc Comments" logs the Typst version, invalid settings, Tinymist and errors; with the log level Debug, also every rendered snippet and its time. The command "Show Output" opens it.
+- If the Typst CLI is not found, a message offers to install it, to set its path or to show the output, once per window.
+- If Tinymist is not installed, opening a file with a Typst fence suggests installing it, until you choose "Don't Show Again".
+
 ## 0.7.0
 
 - Live Share: while you host a session, images are embedded in hovers up to the size VS Code allows, since guests cannot load files on the host (#2). Larger images show their Typst source to guests. Formulas within a line are plain Markdown images while you host, since Live Share forwards hovers to guests without their HTML.

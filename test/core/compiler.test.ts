@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildSource, formatErrors, compile, hash, parseVersion, typstVersion, type Style } from '../../src/core/compiler';
+import { TypstNotFound, buildSource, formatErrors, compile, hash, parseVersion, typstVersion, type Style } from '../../src/core/compiler';
 
 const typst = process.env.TYPST_PATH || 'typst';
 const skip = spawnSync(typst, ['--version']).status === 0 ? false : 'typst CLI not found';
@@ -49,7 +49,8 @@ test('snippets cannot read files outside the root', { skip }, async () => {
 });
 
 test('missing CLI gives a helpful message', async () => {
-  await assert.rejects(compile('no-such-typst', buildSource({ code: 'x' }, style), root), /not found.*typstPath/);
+  await assert.rejects(compile('no-such-typst', buildSource({ code: 'x' }, style), root), (error: unknown) =>
+    error instanceof TypstNotFound && error.typstPath === 'no-such-typst' && /not found.*typstPath/.test(error.message));
 });
 
 test('formatErrors drops warnings', () => {

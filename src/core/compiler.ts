@@ -9,6 +9,16 @@ const MAX_OUTPUT = 64 * 1024 * 1024;
 /** An error whose message is meant to be shown to the user. */
 export class TypstError extends Error {}
 
+/** The Typst CLI could not be found. */
+export class TypstNotFound extends TypstError {
+  constructor(readonly typstPath: string) {
+    super(
+      `Typst CLI not found ("${typstPath}"). Install it from https://typst.app/open-source/ ` +
+      'or set "typstDocComments.typstPath". Restart VS Code after changing the PATH.'
+    );
+  }
+}
+
 export interface Style {
   textSize: number;
   textColor: string;
@@ -143,10 +153,7 @@ export async function compile(typstPath: string, source: Source, root: string): 
     const child = execFile(typstPath, args, options, (error, stdout, stderr) => {
       if (!error) resolve(stdout);
       else if (error.code === 'ENOENT') {
-        reject(new TypstError(
-          `Typst CLI not found ("${typstPath}"). Install it from https://typst.app/open-source/ ` +
-          'or set "typstDocComments.typstPath". Restart VS Code after changing the PATH.'
-        ));
+        reject(new TypstNotFound(typstPath));
       } else if (typeof error.code === 'string') {
         reject(new TypstError(`Could not run "${typstPath}": ${error.message}`));
       } else if (error.killed) {

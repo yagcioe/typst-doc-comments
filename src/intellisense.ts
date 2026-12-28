@@ -6,6 +6,8 @@ import {
   TinymistClient, type CompletionTriggerKind, type PositionMethod, type PositionRequests, type ResultOf,
 } from './core/lsp';
 import { getSettings, isEnabled } from './config';
+import type { Hints } from './hints';
+import { describe, log } from './log';
 
 /** A fence as a Typst document of its own, and the position in it. */
 interface Context {
@@ -22,7 +24,6 @@ const SNIPPET: lsp.InsertTextFormat = 2;
 const TINYMIST = 'myriad-dreamin.tinymist';
 const RESTART_DELAY_MS = 10_000;
 const SETTLE_MS = 5000;
-const HINT_SHOWN = 'tinymistHintShown';
 // Typing one of these, or the second letter of a word, may open suggestions.
 // Single letters do not, because they are common variables in math.
 const TRIGGER = /[#(<,.:/"@]/;
@@ -33,7 +34,7 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
   private startedAt = 0;
   private starts = 0;
 
-  constructor(private readonly root: string, private readonly state: vscode.Memento) {}
+  constructor(private readonly root: string, private readonly hints: Hints) {}
 
   dispose(): void {
     this.client?.dispose();
@@ -45,7 +46,9 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
 
   /** Starts the server ahead of time for documents that contain fences. */
   prepare(document: vscode.TextDocument | undefined): void {
-    if (document && /`{3,}\s*typst_render\b/.test(document.getText()) && active(document)) this.getClient();
+    if (!document || !/`{3,}\s*typst_render\b/.test(document.getText()) || !active(document)) return;
+    if (this.available) this.getClient();
+    else this.hints.tinymistMissing();
   }
 
   private getClient(): TinymistClient | undefined {
@@ -53,14 +56,22 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
     if (!extension) return undefined;
     if (this.client && !this.client.failure) return this.client;
     if (Date.now() - this.startedAt < RESTART_DELAY_MS) return undefined;
+    if (this.client) log.warn(`Tinymist stopped (${this.client.failure?.message}). Starting it again.`);
     this.startedAt = Date.now();
     // A restart means that the server failed, perhaps on a slow network.
     const settle = SETTLE_MS * 2 ** Math.min(this.starts++, 2);
     // Only the user's own setting: a workspace must not choose what is run.
     const configured = vscode.workspace.getConfiguration('tinymist').inspect('serverPath')?.globalValue;
     const bundled = path.join(extension.extensionPath, 'out', process.platform === 'win32' ? 'tinymist.exe' : 'tinymist');
-    this.client = new TinymistClient(typeof configured === 'string' && configured ? configured : bundled, this.root, settle);
-    return this.client;
+    const serverPath = typeof configured === 'string' && configured ? configured : bundled;
+    log.info(`Starting Tinymist ${extension.packageJSON?.version ?? ''} for suggestions within fences: ${serverPath}`);
+    const client = new TinymistClient(serverPath, this.root, settle);
+    client.ready.then(
+      () => log.debug('Tinymist is ready.'),
+      (error: unknown) => log.error(`Tinymist could not start: ${describe(error)}`)
+    );
+    this.client = client;
+    return client;
   }
 
   /** The fence around a position, as a Typst document of its own. */
@@ -87,7 +98,7 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
     try {
       return await this.getClient()?.request(method, context.text, context.position, params);
     } catch (error) {
-      console.error('typst-doc-comments:', error);
+      log.debug(`Tinymist did not answer ${method}: ${error instanceof Error ? error.message : String(error)}`);
       return undefined;
     }
   }
@@ -150,7 +161,7 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
 
     const context = this.context(document, position);
     if (!context) return;
-    if (!this.available) return this.suggestInstalling();
+    if (!this.available) return this.hints.tinymistMissing();
     const result = await this.request('textDocument/completion', context, { context: { triggerKind: INVOKED } });
     if (!(Array.isArray(result) ? result : result?.items)?.length) return;
 
@@ -159,16 +170,6 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
     if (vscode.window.activeTextEditor !== editor || cursor.line !== position.line || cursor.isBefore(position)) return;
     if (!/^[\p{L}\p{N}_-]*$/u.test(document.getText(new vscode.Range(position, cursor)))) return;
     await vscode.commands.executeCommand('editor.action.triggerSuggest', { auto: true });
-  }
-
-  private async suggestInstalling(): Promise<void> {
-    if (this.state.get(HINT_SHOWN)) return;
-    await this.state.update(HINT_SHOWN, true);
-    const install = 'Install Tinymist';
-    const choice = await vscode.window.showInformationMessage(
-      'Suggestions in Typst doc comments need the Tinymist extension.', install
-    );
-    if (choice === install) await vscode.commands.executeCommand('workbench.extensions.installExtension', TINYMIST);
   }
 }
 

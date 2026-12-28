@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, altText, type Snippet } from './core/parser';
-import { TypstError, buildSource, compile, hash, knownVersion, typstVersion } from './core/compiler';
+import { TypstError, TypstNotFound, buildSource, compile, hash, knownVersion, typstVersion, type Version } from './core/compiler';
 import { PromiseCache } from './core/cache';
 import { interfaceFonts, parseFontFamilies } from './core/fonts';
 import { centeredImage, htmlSafe, markdownImage } from './core/markdown';
@@ -13,6 +13,8 @@ import { Cancelled, JobQueue } from './core/queue';
 import { getSettings, isEnabled, type Settings } from './config';
 import { Intellisense } from './intellisense';
 import { HoverIntegration } from './integration';
+import { Hints } from './hints';
+import { describe, excerpt, log } from './log';
 
 /**
  * A rendered snippet. A small one is kept in memory and written to a file only
@@ -76,8 +78,10 @@ class Renderer {
   readonly images: string;
   private readonly cache = new PromiseCache<Image>(CACHE_SIZE);
   private readonly queue = new JobQueue(MAX_COMPILERS);
+  /** Paths of Typst CLIs whose version has been logged. */
+  private readonly logged = new Set<string>();
 
-  constructor(storage: string, private readonly liveShare: LiveShare) {
+  constructor(storage: string, private readonly liveShare: LiveShare, private readonly hints: Hints) {
     this.root = path.join(storage, 'root');
     this.images = path.join(storage, 'images');
   }
@@ -91,7 +95,7 @@ class Renderer {
       markdown.appendMarkdown(markdownImage(altText(snippet.code), await this.source(image, budget)));
     } catch (error) {
       if (error instanceof NotRendered) return undefined;
-      markdown.appendCodeblock(errorText(error), 'text');
+      markdown.appendCodeblock(this.errorText(error, snippet), 'text');
     }
     return markdown;
   }
@@ -114,7 +118,7 @@ class Renderer {
           missing++;
           return source(lines, snippets[i]);
         }
-        return `\`${errorText(image.error).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
+        return `\`${this.errorText(image.error, snippets[i]).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
       }
       const src = await this.source(image, budget);
       const alt = altText(snippets[i].code);
@@ -137,7 +141,7 @@ class Renderer {
     const { token } = options;
     const compiles = settings.rendering === 'automatic' || options.explicit === true;
     // When rendering is manual, not even `typst --version` runs before the command.
-    const version = compiles ? await typstVersion(typstPath, this.root) : knownVersion(typstPath);
+    const version = compiles ? await this.version(typstPath) : knownVersion(typstPath);
     if (!compiles && !version) throw new NotRendered();
     const hosting = await this.liveShare.hostingNow();
     const source = buildSource(snippet, {
@@ -154,10 +158,12 @@ class Renderer {
     if (!compiles && !this.cache.has(key)) throw new NotRendered();
     for (let attempt = 0; ; attempt++) {
       const image = this.cache.get(key, () => this.queue.add(key, async () => {
+        const started = Date.now();
         const compiled = await compile(typstPath, source, this.root);
         // Inline images keep their page, which centers them on the baseline.
         const svg = minifySvg(inline ? compiled : cropToInk(compiled, CROP_MARGIN));
         const data = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+        log.debug(`Rendered ${inline ? 'inline ' : ''}${excerpt(snippet.code)} in ${Date.now() - started} ms, ${(svg.length / 1024).toFixed(1)} KB.`);
         return {
           key,
           size: svg.length,
@@ -205,6 +211,24 @@ class Renderer {
     return vscode.Uri.file(file).toString();
   }
 
+  /** The version of the Typst CLI, logged the first time it is read. */
+  private async version(typstPath: string): Promise<Version | undefined> {
+    const version = await typstVersion(typstPath, this.root);
+    if (version && !this.logged.has(typstPath)) {
+      this.logged.add(typstPath);
+      log.info(`Typst ${version.join('.')} ("${typstPath}").`);
+    }
+    return version;
+  }
+
+  /** The text of an error in a hover. Logs it, and tells the user if Typst is missing. */
+  private errorText(error: unknown, snippet: Snippet): string {
+    if (error instanceof TypstNotFound) this.hints.typstMissing(error.typstPath);
+    else if (error instanceof TypstError) log.info(`Typst error in ${excerpt(snippet.code)}: ${error.message}`);
+    else log.error(`Could not render ${excerpt(snippet.code)}: ${describe(error)}`);
+    return `Typst: ${error instanceof Error ? error.message : String(error)}`;
+  }
+
   /** Deletes all image files and forgets the rendered images. */
   async clear(): Promise<void> {
     this.cache.clear();
@@ -239,11 +263,6 @@ function renderLink(uri: vscode.Uri, position: vscode.Position): vscode.Markdown
   );
   markdown.isTrusted = { enabledCommands: ['typstDocComments.render'] };
   return markdown;
-}
-
-function errorText(error: unknown): string {
-  if (!(error instanceof TypstError)) console.error('typst-doc-comments:', error);
-  return `Typst: ${error instanceof Error ? error.message : error}`;
 }
 
 /** Fonts like VS Code's: text as in hovers, code as in the editor. */
@@ -388,10 +407,12 @@ function unique(docs: string[][]): string[][] {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  log.info(`Typst Doc Comments ${context.extension.packageJSON?.version ?? ''} in VS Code ${vscode.version}, ${process.platform}.`);
+  const hints = new Hints(context.globalState);
   const liveShare = new LiveShare(context.extensionPath);
-  const renderer = new Renderer(context.globalStorageUri.fsPath, liveShare);
+  const renderer = new Renderer(context.globalStorageUri.fsPath, liveShare, hints);
   void renderer.cleanUp();
-  const intellisense = new Intellisense(renderer.root, context.globalState);
+  const intellisense = new Intellisense(renderer.root, hints);
   const integration = new HoverIntegration(
     (lines, document, token) => renderer.renderDoc(lines, getSettings(document), { token }),
     renderLink,
@@ -401,7 +422,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const selector = [{ scheme: 'file' }, { scheme: 'untitled' }];
   const hovers = new TypstHoverProvider(renderer, intellisense, integration);
   context.subscriptions.push(
+    log,
     liveShare,
+    liveShare.onDidChangeHosting((hosting) => log.info(hosting
+      ? 'Hosting a Live Share session: images are embedded up to the hover limit, formulas within a line are Markdown images.'
+      : 'No longer hosting a Live Share session.')),
+    vscode.commands.registerCommand('typstDocComments.showOutput', () => log.show()),
     intellisense,
     integration,
     vscode.languages.registerHoverProvider(selector, hovers),

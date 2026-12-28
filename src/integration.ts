@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { splitLines, extractAll } from './core/parser';
 import { htmlSafe } from './core/markdown';
+import { describe, log } from './log';
 
 /*
  * VS Code does not let extensions change each other's hovers. Some language
@@ -130,15 +131,16 @@ export class HoverIntegration implements vscode.Disposable {
         try {
           if (hover && this.isEnabled(document)) await this.extend(hover, server, document, position, token);
         } catch (error) {
-          console.error('typst-doc-comments:', error);
+          log.error(`Could not add Typst images to the hover of ${server.extension}: ${describe(error)}`);
         }
         return hover;
       };
       middleware.provideHover = replacement;
       this.patched.set(middleware, { original, replacement });
+      log.info(`Adding Typst images to the hovers of ${server.extension}.`);
     } catch (error) {
       this.connected.delete(server);
-      console.error('typst-doc-comments:', error);
+      log.error(`Could not connect to the language client of ${server.extension}: ${describe(error)}`);
     }
   }
 

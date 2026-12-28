@@ -56,6 +56,11 @@
         "command": "typstDocComments.clearImageCache",
         "title": "Clear Image Cache",
         "category": "Typst Doc Comments"
+      },
+      {
+        "command": "typstDocComments.showOutput",
+        "title": "Show Output",
+        "category": "Typst Doc Comments"
       }
     ],
     "grammars": [

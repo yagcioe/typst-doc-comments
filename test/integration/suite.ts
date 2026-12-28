@@ -72,6 +72,32 @@ const general: Tests = {
       await vscode.commands.executeCommand('liveShareStub.setRole', 0);
     }
   },
+  async 'without the Typst CLI, the hover shows why, and the output channel logs it'() {
+    const config = vscode.workspace.getConfiguration('typstDocComments');
+    const typstPath = `no-such-typst-${Date.now()}`;
+    await config.update('typstPath', typstPath, vscode.ConfigurationTarget.Global);
+    try {
+      const document = await vscode.workspace.openTextDocument({ language: 'javascript', content: '// `$m^3$`' });
+      const shown = await until(async () => ours(await hover(document.uri, new vscode.Position(0, 5))).join());
+      assert.match(shown || '', /Typst CLI not found/);
+      // The channel writes to a file in the window's logs.
+      const files = fs.globSync('logs/**/*Typst Doc Comments.log', { cwd: env('TEST_PROFILE') });
+      assert.ok(files.length, 'no log file of the output channel');
+      const logged = await until(() => files.map((f) => fs.readFileSync(path.join(env('TEST_PROFILE'), f), 'utf8')).join('').includes(typstPath));
+      const text = files.map((f) => fs.readFileSync(path.join(env('TEST_PROFILE'), f), 'utf8')).join('');
+      assert.ok(logged, text);
+      assert.match(text, /\[info\] Typst Doc Comments \d+\.\d+\.\d+ in VS Code/);
+      assert.match(text, new RegExp(`\\[warning\\] Typst CLI not found \\("${typstPath}"\\)`));
+      assert.ok((await vscode.commands.getCommands(true)).includes('typstDocComments.showOutput'));
+      await vscode.commands.executeCommand('typstDocComments.showOutput');
+      if (process.env.TEST_SCREENSHOTS) {
+        await sleep(1500);
+        await screenshot('typst-missing');
+      }
+    } finally {
+      await config.update('typstPath', undefined, vscode.ConfigurationTarget.Global);
+    }
+  },
   async 'manual rendering: hovers offer a link, the command renders'() {
     const config = vscode.workspace.getConfiguration('typstDocComments');
     await config.update('rendering', 'manual', vscode.ConfigurationTarget.Global);

@@ -83,6 +83,7 @@ In a Live Share session, install the extension and the Typst CLI on the host. Gu
 | Command | |
 | --- | --- |
 | Typst Doc Comments: Render Typst at Cursor | Renders the snippet or the documentation under the cursor and shows the hover. Rendering may download packages. |
+| Typst Doc Comments: Show Output | Opens the extension's log: the Typst version, problems with settings, Tinymist and other language servers, and errors. With the log level Debug (gear in the Output panel), every rendered snippet with its time. |
 | Typst Doc Comments: Clear Image Cache | Deletes rendered images. Small images are kept in memory and written to disk only when a hover has no room for them; files older than a week are deleted at startup. |
 
 ## Limitations
