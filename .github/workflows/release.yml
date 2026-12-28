@@ -30,6 +30,7 @@ jobs:
             echo "::error::CHANGELOG.md has no section \"## $version\""
             exit 1
           fi
+      - run: npm ci
       - run: npm run package -- --out dist/typst-doc-comments.vsix
       - uses: actions/upload-artifact@v4
         with:

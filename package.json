@@ -38,7 +38,7 @@
     "documentation",
     "equations"
   ],
-  "main": "./src/extension.js",
+  "main": "./out/src/extension.js",
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -377,8 +377,14 @@
     }
   },
   "scripts": {
-    "test": "node --test test/parser.test.js test/compiler.test.js test/lsp.test.js",
-    "test:integration": "node test/integration/run.js",
+    "compile": "tsc -p .",
+    "watch": "tsc -p . --watch",
+    "typecheck": "tsc -p . --noEmit",
+    "vscode:prepublish": "npm run compile",
+    "pretest": "npm run compile",
+    "test": "node --test out/test/parser.test.js out/test/compiler.test.js out/test/lsp.test.js",
+    "pretest:integration": "npm run compile",
+    "test:integration": "node out/test/integration/run.js",
     "package": "npx --yes @vscode/vsce@2.32.0 package"
   },
   "capabilities": {
@@ -387,5 +393,11 @@
       "description": "Snippets in comments are compiled with the Typst CLI, which may download packages."
     },
     "virtualWorkspaces": false
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.85.0",
+    "typescript": "^7.1.2",
+    "vscode-languageserver-types": "^3.18.6"
   }
 }

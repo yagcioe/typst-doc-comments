@@ -1,13 +1,23 @@
-'use strict';
+import * as vscode from 'vscode';
+import * as path from 'node:path';
+import type * as lsp from 'vscode-languageserver-types';
+import { splitLines, findFenceBody, embedFence, MAX_LINES, type FenceBody, type Pos } from './core/parser';
+import {
+  TinymistClient, type CompletionTriggerKind, type PositionMethod, type PositionRequests, type ResultOf,
+} from './core/lsp';
+import { getConfig, isEnabled } from './config';
 
-const vscode = require('vscode');
-const path = require('node:path');
-const { splitLines, findFenceBody, embedFence, MAX_LINES } = require('./core/parser');
-const { TinymistClient } = require('./core/lsp');
-const { getConfig, isEnabled } = require('./config');
+/** A fence as a Typst document of its own, and the position in it. */
+interface Context {
+  body: FenceBody;
+  text: string;
+  lineOffset: number;
+  position: Pos;
+}
 
-/** @typedef {import('./core/parser').FenceBody} FenceBody */
-/** @typedef {{ body: FenceBody, text: string, lineOffset: number, position: { line: number, character: number } }} Context */
+/** Values of LSP enumerations, which exist only as types here. */
+const INVOKED: CompletionTriggerKind = 1;
+const SNIPPET: lsp.InsertTextFormat = 2;
 
 const TINYMIST = 'myriad-dreamin.tinymist';
 const RESTART_DELAY_MS = 10_000;
@@ -18,34 +28,27 @@ const HINT_SHOWN = 'tinymistHintShown';
 const TRIGGER = /[#(<,.:/"@]/;
 
 /** Language features inside Typst fences, provided by Tinymist's server. */
-class Intellisense {
-  /** @param {string} root @param {vscode.Memento} state */
-  constructor(root, state) {
-    this.root = root;
-    this.state = state;
-    /** @type {TinymistClient | undefined} */
-    this.client = undefined;
-    this.startedAt = 0;
-    this.starts = 0;
-  }
+export class Intellisense implements vscode.CompletionItemProvider, vscode.SignatureHelpProvider, vscode.Disposable {
+  private client: TinymistClient | undefined = undefined;
+  private startedAt = 0;
+  private starts = 0;
 
-  dispose() {
+  constructor(private readonly root: string, private readonly state: vscode.Memento) {}
+
+  dispose(): void {
     this.client?.dispose();
   }
 
-  get available() {
+  get available(): boolean {
     return vscode.extensions.getExtension(TINYMIST) !== undefined;
   }
 
-  /**
-   * Starts the server ahead of time for documents that contain fences.
-   * @param {vscode.TextDocument | undefined} document
-   */
-  prepare(document) {
+  /** Starts the server ahead of time for documents that contain fences. */
+  prepare(document: vscode.TextDocument | undefined): void {
     if (document && /`{3,}\s*typst_render\b/.test(document.getText()) && isEnabled(document)) this.getClient();
   }
 
-  getClient() {
+  private getClient(): TinymistClient | undefined {
     const extension = vscode.extensions.getExtension(TINYMIST);
     if (!extension) return undefined;
     if (this.client && !this.client.failure) return this.client;
@@ -60,13 +63,8 @@ class Intellisense {
     return this.client;
   }
 
-  /**
-   * The fence around a position, as a Typst document of its own.
-   * @param {vscode.TextDocument} document
-   * @param {vscode.Position} position
-   * @returns {Context | undefined}
-   */
-  context(document, position) {
+  /** The fence around a position, as a Typst document of its own. */
+  context(document: vscode.TextDocument, position: vscode.Position): Context | undefined {
     if (!isEnabled(document)) return undefined;
     // This runs while typing, so it looks only at lines a fence can span.
     const first = Math.max(0, position.line - MAX_LINES);
@@ -74,7 +72,7 @@ class Intellisense {
     const body = findFenceBody(lines, { line: position.line - first, character: position.character });
     if (!body) return undefined;
     body.line += first;
-    const { text, lineOffset } = embedFence(body, getConfig(document).get('preamble', ''));
+    const { text, lineOffset } = embedFence(body, String(getConfig(document).get('preamble', '') ?? ''));
     return {
       body,
       text,
@@ -83,12 +81,9 @@ class Intellisense {
     };
   }
 
-  /**
-   * @param {string} method
-   * @param {Context} context
-   * @param {object} [params]
-   */
-  async request(method, context, params) {
+  private async request<M extends PositionMethod>(
+    method: M, context: Context, params?: PositionRequests[M]['params']
+  ): Promise<ResultOf<M> | undefined> {
     try {
       return await this.getClient()?.request(method, context.text, context.position, params);
     } catch (error) {
@@ -97,46 +92,41 @@ class Intellisense {
     }
   }
 
-  /** @param {vscode.TextDocument} document @param {vscode.Position} position */
-  async provideCompletionItems(document, position) {
+  async provideCompletionItems(
+    document: vscode.TextDocument, position: vscode.Position
+  ): Promise<vscode.CompletionList | undefined> {
     const context = this.context(document, position);
     if (!context) return undefined;
-    const result = await this.request('textDocument/completion', context, { context: { triggerKind: 1 } });
+    const result = await this.request('textDocument/completion', context, { context: { triggerKind: INVOKED } });
     if (!result) return undefined;
-    const items = Array.isArray(result) ? result : result.items;
-    return new vscode.CompletionList(
-      items.flatMap((/** @type {any} */ item) => toCompletionItem(item, context) ?? []),
-      result.isIncomplete
-    );
+    const [items, isIncomplete] = Array.isArray(result) ? [result, false] : [result.items, result.isIncomplete];
+    return new vscode.CompletionList(items.flatMap((item) => toCompletionItem(item, context) ?? []), isIncomplete);
   }
 
-  /** @param {vscode.TextDocument} document @param {vscode.Position} position */
-  async provideSignatureHelp(document, position) {
+  async provideSignatureHelp(
+    document: vscode.TextDocument, position: vscode.Position
+  ): Promise<vscode.SignatureHelp | undefined> {
     const context = this.context(document, position);
     const result = context && await this.request('textDocument/signatureHelp', context);
     if (!result?.signatures.length) return undefined;
     const help = new vscode.SignatureHelp();
     help.activeSignature = result.activeSignature ?? 0;
     help.activeParameter = result.activeParameter ?? result.signatures[help.activeSignature]?.activeParameter ?? 0;
-    help.signatures = result.signatures.map((/** @type {any} */ s) => {
+    help.signatures = result.signatures.map((s) => {
       const signature = new vscode.SignatureInformation(s.label, toDocumentation(s.documentation));
-      signature.parameters = (s.parameters ?? []).map((/** @type {any} */ p) =>
+      signature.parameters = (s.parameters ?? []).map((p) =>
         new vscode.ParameterInformation(p.label, toDocumentation(p.documentation)));
       return signature;
     });
     return help;
   }
 
-  /**
-   * Documentation of the name at a position.
-   * @param {Context} context
-   */
-  async hover(context) {
+  /** Documentation of the name at a position. */
+  async hover(context: Context): Promise<vscode.MarkdownString[]> {
     const contents = (await this.request('textDocument/hover', context))?.contents;
     if (!contents) return [];
     return [contents].flat().map((c) => {
-      const value = c.language ? `\`\`\`${c.language}\n${c.value}\n\`\`\`` : c.value ?? c;
-      const markdown = new vscode.MarkdownString(value);
+      const markdown = new vscode.MarkdownString(markedToMarkdown(c));
       markdown.supportHtml = true;
       return markdown;
     });
@@ -146,23 +136,23 @@ class Intellisense {
    * Opens suggestions while typing in a fence. By default VS Code does not do
    * so in comments and strings, and registering trigger characters would
    * affect code outside fences.
-   * @param {vscode.TextDocumentChangeEvent} event
    */
-  async onType({ document, contentChanges, reason }) {
+  async onType({ document, contentChanges, reason }: vscode.TextDocumentChangeEvent): Promise<void> {
     const editor = vscode.window.activeTextEditor;
-    if (reason !== undefined || contentChanges.length !== 1 || editor?.document !== document) return;
-    const [{ text, range }] = contentChanges;
+    const [change] = contentChanges;
+    if (reason !== undefined || contentChanges.length !== 1 || !change || editor?.document !== document) return;
+    const { text, range } = change;
     // A pair is a bracket or quote closed automatically.
     if (!range.isEmpty || !(text.length === 1 || text === '()' || text === '""')) return;
     const position = range.start.translate(0, 1);
     const before = document.lineAt(position.line).text.slice(0, position.character);
-    if (!TRIGGER.test(text[0]) && !/(?:^|[^\p{L}\p{N}_#-])\p{L}{2}$/u.test(before)) return;
+    if (!TRIGGER.test(text.charAt(0)) && !/(?:^|[^\p{L}\p{N}_#-])\p{L}{2}$/u.test(before)) return;
 
     const context = this.context(document, position);
     if (!context) return;
     if (!this.available) return this.suggestInstalling();
-    const result = await this.request('textDocument/completion', context, { context: { triggerKind: 1 } });
-    if (!(result?.items ?? result)?.length) return;
+    const result = await this.request('textDocument/completion', context, { context: { triggerKind: INVOKED } });
+    if (!(Array.isArray(result) ? result : result?.items)?.length) return;
 
     // The user may have typed on, but only within the same word.
     const cursor = editor.selection.active;
@@ -171,7 +161,7 @@ class Intellisense {
     await vscode.commands.executeCommand('editor.action.triggerSuggest', { auto: true });
   }
 
-  async suggestInstalling() {
+  private async suggestInstalling(): Promise<void> {
     if (this.state.get(HINT_SHOWN)) return;
     await this.state.update(HINT_SHOWN, true);
     const install = 'Install Tinymist';
@@ -182,40 +172,44 @@ class Intellisense {
   }
 }
 
-/** @param {any} documentation */
-function toDocumentation(documentation) {
+function toDocumentation(
+  documentation: string | lsp.MarkupContent | undefined
+): string | vscode.MarkdownString | undefined {
   if (!documentation || typeof documentation === 'string') return documentation || undefined;
   return documentation.kind === 'markdown' ? new vscode.MarkdownString(documentation.value) : documentation.value;
+}
+
+function markedToMarkdown(content: lsp.MarkupContent | lsp.MarkedString): string {
+  if (typeof content === 'string') return content;
+  return 'language' in content ? `\`\`\`${content.language}\n${content.value}\n\`\`\`` : content.value;
 }
 
 /**
  * Converts an LSP completion item. Items that edit text outside the fence, such
  * as the preamble, are dropped.
- * @param {any} item
- * @param {Context} context
  */
-function toCompletionItem(item, { body, lineOffset }) {
+function toCompletionItem(item: lsp.CompletionItem, { body, lineOffset }: Context): vscode.CompletionItem | undefined {
   const lastLine = body.line + body.code.split('\n').length - 1;
-  /** @param {any} range */
-  const toRange = ({ start, end }) => {
+  const toRange = ({ start, end }: lsp.Range): vscode.Range | undefined => {
     const [from, to] = [start, end].map((p) => ({ line: p.line - lineOffset + body.line, character: p.character + body.prefix.length }));
     return from.line < body.line || to.line > lastLine
       ? undefined
       : new vscode.Range(from.line, from.character, to.line, to.character);
   };
   // VS Code repeats the line's indentation, but not its comment marker.
-  /** @param {string} text */
-  const withPrefix = (text) => text.replace(/\r?\n/g, `\n${body.prefix.trimStart()}`);
+  const withPrefix = (text: string): string => text.replace(/\r?\n/g, `\n${body.prefix.trimStart()}`);
 
   const result = new vscode.CompletionItem(
     item.labelDetails ? { label: item.label, ...item.labelDetails } : item.label,
-    item.kind === undefined ? undefined : item.kind - 1
+    // LSP's kinds start at 1, VS Code's at 0, in the same order.
+    item.kind === undefined ? undefined : ((item.kind - 1) as vscode.CompletionItemKind)
   );
   const text = withPrefix(item.textEdit?.newText ?? item.insertText ?? item.label);
-  result.insertText = item.insertTextFormat === 2 ? new vscode.SnippetString(text) : text;
+  result.insertText = item.insertTextFormat === SNIPPET ? new vscode.SnippetString(text) : text;
   if (item.textEdit) {
-    result.range = toRange(item.textEdit.range ?? item.textEdit.replace);
-    if (!result.range) return undefined;
+    const range = toRange('range' in item.textEdit ? item.textEdit.range : item.textEdit.replace);
+    if (!range) return undefined;
+    result.range = range;
   }
   if (item.additionalTextEdits?.length) {
     result.additionalTextEdits = [];
@@ -235,5 +229,3 @@ function toCompletionItem(item, { body, lineOffset }) {
   if (item.command?.command.startsWith('editor.action.')) result.command = item.command;
   return result;
 }
-
-module.exports = { Intellisense };

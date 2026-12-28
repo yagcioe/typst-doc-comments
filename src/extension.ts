@@ -1,16 +1,18 @@
-'use strict';
+import * as vscode from 'vscode';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, type Snippet } from './core/parser';
+import { TypstError, buildSource, compile, hash } from './core/compiler';
+import { PromiseCache } from './core/cache';
+import { getConfig, isEnabled, type Config } from './config';
+import { Intellisense } from './intellisense';
+import { HoverIntegration } from './integration';
 
-const vscode = require('vscode');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets } = require('./core/parser');
-const { TypstError, buildSource, compile, hash } = require('./core/compiler');
-const { PromiseCache } = require('./core/cache');
-const { getConfig, isEnabled } = require('./config');
-const { Intellisense } = require('./intellisense');
-const { HoverIntegration } = require('./integration');
-
-/** @typedef {import('./core/parser').Snippet} Snippet */
+/** A rendered snippet: a file URI, and a data URI if the image is small. */
+interface Image {
+  file: string;
+  data?: string | undefined;
+}
 
 const CACHE_SIZE = 200;
 // VS Code cuts hover Markdown at about 100,000 characters.
@@ -20,20 +22,17 @@ const MAX_IMAGE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Turns snippets into hover sections. */
 class Renderer {
-  /** @param {string} storage */
-  constructor(storage) {
+  readonly root: string;
+  readonly images: string;
+  readonly cache = new PromiseCache<Image>(CACHE_SIZE);
+
+  constructor(storage: string) {
     this.root = path.join(storage, 'root');
     this.images = path.join(storage, 'images');
-    /** @type {PromiseCache<{ file: string, data?: string }>} */
-    this.cache = new PromiseCache(CACHE_SIZE);
   }
 
-  /**
-   * A snippet on its own.
-   * @param {Snippet} snippet
-   * @param {vscode.WorkspaceConfiguration} config
-   */
-  async render(snippet, config) {
+  /** A snippet on its own. */
+  async render(snippet: Snippet, config: Config): Promise<vscode.MarkdownString> {
     const markdown = new vscode.MarkdownString();
     try {
       const { data, file } = await this.image(snippet, config);
@@ -44,15 +43,11 @@ class Renderer {
     return markdown;
   }
 
-  /**
-   * Markdown with its snippets replaced by images.
-   * @param {string[]} lines
-   * @param {vscode.WorkspaceConfiguration} config
-   */
-  async renderDoc(lines, config) {
+  /** Markdown with its snippets replaced by images. */
+  async renderDoc(lines: readonly string[], config: Config): Promise<string> {
     const snippets = extractAll(lines);
     const images = await Promise.all(snippets.map((snippet) =>
-      this.image(snippet, config, snippet.inline).catch((error) => ({ error }))
+      this.image(snippet, config, snippet.inline).catch((error: unknown) => ({ error }))
     ));
     let budget = MAX_INLINE_TOTAL;
     const replacements = images.map((image) => {
@@ -64,13 +59,9 @@ class Renderer {
     return replaceSnippets(lines, snippets, replacements);
   }
 
-  /**
-   * @param {Snippet} snippet
-   * @param {vscode.WorkspaceConfiguration} config
-   * @param {boolean} [inline] whether the image goes within a line of text
-   */
-  image(snippet, config, inline) {
-    const typstPath = config.get('typstPath', 'typst').trim() || 'typst';
+  /** @param inline whether the image goes within a line of text */
+  image(snippet: Snippet, config: Config, inline?: boolean): Promise<Image> {
+    const typstPath = String(config.get('typstPath', 'typst') ?? '').trim() || 'typst';
     const source = buildSource(snippet, {
       textSize: config.get('textSize', 11),
       textColor: textColor(),
@@ -93,8 +84,8 @@ class Renderer {
   }
 
   /** Deletes images left behind by earlier sessions. */
-  async cleanUp() {
-    const names = await fs.readdir(this.images).catch(() => []);
+  async cleanUp(): Promise<void> {
+    const names = await fs.readdir(this.images).catch((): string[] => []);
     for (const name of names) {
       const file = path.join(this.images, name);
       try {
@@ -106,13 +97,12 @@ class Renderer {
   }
 }
 
-/** @param {unknown} error */
-function errorText(error) {
+function errorText(error: unknown): string {
   if (!(error instanceof TypstError)) console.error('typst-doc-comments:', error);
   return `Typst: ${error instanceof Error ? error.message : error}`;
 }
 
-function textColor() {
+function textColor(): string {
   switch (vscode.window.activeColorTheme.kind) {
     case vscode.ColorThemeKind.Light: return '#333333';
     case vscode.ColorThemeKind.HighContrastLight: return '#000000';
@@ -121,23 +111,19 @@ function textColor() {
   }
 }
 
-/** @implements {vscode.HoverProvider} */
-class TypstHoverProvider {
-  /** @param {Renderer} renderer @param {Intellisense} intellisense @param {HoverIntegration} integration */
-  constructor(renderer, intellisense, integration) {
-    this.integration = integration;
-    this.renderer = renderer;
-    this.intellisense = intellisense;
-    /** Positions whose hovers are being requested by this provider. @type {Set<string>} */
-    this.pending = new Set();
-  }
+class TypstHoverProvider implements vscode.HoverProvider {
+  /** Positions whose hovers are being requested by this provider. */
+  private readonly pending = new Set<string>();
 
-  /**
-   * @param {vscode.TextDocument} document
-   * @param {vscode.Position} position
-   * @param {vscode.CancellationToken} token
-   */
-  async provideHover(document, position, token) {
+  constructor(
+    private readonly renderer: Renderer,
+    private readonly intellisense: Intellisense,
+    private readonly integration: HoverIntegration
+  ) {}
+
+  async provideHover(
+    document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken
+  ): Promise<vscode.Hover | undefined> {
     if (!isEnabled(document)) return undefined;
     const config = getConfig(document);
 
@@ -160,13 +146,10 @@ class TypstHoverProvider {
     return new vscode.Hover(rendered.map((r) => new vscode.MarkdownString(r)), word);
   }
 
-  /**
-   * Documentation of a symbol, as Markdown, where it contains snippets.
-   * @param {vscode.Uri} uri
-   * @param {vscode.Position} position
-   * @param {vscode.CancellationToken} token
-   */
-  async symbolDocs(uri, position, token) {
+  /** Documentation of a symbol, as Markdown, where it contains snippets. */
+  private async symbolDocs(
+    uri: vscode.Uri, position: vscode.Position, token: vscode.CancellationToken
+  ): Promise<string[][]> {
     // Our own request for hovers also reaches this provider.
     const key = `${uri}:${position.line}:${position.character}`;
     if (this.pending.has(key)) return [];
@@ -178,8 +161,8 @@ class TypstHoverProvider {
 
     this.pending.add(key);
     try {
-      /** @type {vscode.Hover[]} */
-      const hovers = (await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, position)) ?? [];
+      const hovers =
+        (await vscode.commands.executeCommand<vscode.Hover[] | undefined>('vscode.executeHoverProvider', uri, position)) ?? [];
       const docs = hovers.flatMap((h) => h.contents).map((c) => splitLines(toMarkdown(c)));
       return unique(docs.filter((d) => extractAll(d).length));
     } finally {
@@ -188,17 +171,14 @@ class TypstHoverProvider {
   }
 }
 
-/**
- * Comments or docstrings containing snippets at a symbol's definitions.
- * @param {vscode.Uri} uri
- * @param {vscode.Position} position
- * @param {vscode.CancellationToken} token
- */
-async function definitionDocs(uri, position, token) {
-  /** @type {(vscode.Location | vscode.LocationLink)[]} */
-  const definitions = (await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, position)) ?? [];
-  /** @type {string[][]} */
-  const found = [];
+/** Comments or docstrings containing snippets at a symbol's definitions. */
+async function definitionDocs(
+  uri: vscode.Uri, position: vscode.Position, token: vscode.CancellationToken
+): Promise<string[][]> {
+  const definitions = (await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[] | undefined>(
+    'vscode.executeDefinitionProvider', uri, position
+  )) ?? [];
+  const found: string[][] = [];
   for (const definition of definitions) {
     if (token.isCancellationRequested) break;
     const [target, range] = 'targetUri' in definition
@@ -215,19 +195,16 @@ async function definitionDocs(uri, position, token) {
   return unique(found);
 }
 
-/** @param {vscode.MarkdownString | vscode.MarkedString} content */
-function toMarkdown(content) {
+function toMarkdown(content: vscode.MarkdownString | vscode.MarkedString): string {
   if (typeof content === 'string') return content;
   return 'language' in content ? `\`\`\`${content.language}\n${content.value}\n\`\`\`` : content.value;
 }
 
-/** @param {string[][]} docs */
-function unique(docs) {
+function unique(docs: string[][]): string[][] {
   return [...new Map(docs.map((d) => [d.join('\n'), d])).values()];
 }
 
-/** @param {vscode.ExtensionContext} context */
-function activate(context) {
+export function activate(context: vscode.ExtensionContext): void {
   const renderer = new Renderer(context.globalStorageUri.fsPath);
   void renderer.cleanUp();
   const intellisense = new Intellisense(renderer.root, context.globalState);
@@ -248,5 +225,3 @@ function activate(context) {
   );
   intellisense.prepare(vscode.window.activeTextEditor?.document);
 }
-
-module.exports = { activate };

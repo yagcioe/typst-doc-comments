@@ -74,11 +74,13 @@ This uses the server that comes with Tinymist, in a process of its own that star
 
 ## Development
 
-There is no build step and there are no runtime dependencies.
+The extension is written in TypeScript and compiled to `out/` with `tsc`. It has no runtime dependencies.
 
 ```sh
+npm install               # installs TypeScript and the type definitions
+npm run watch             # compiles on every change; `npm run compile` once
 npm test                  # unit tests; TYPST_PATH overrides the CLI, TINYMIST_PATH enables the server tests
-npm run test:integration  # in a real VS Code; set VSCODE_PATH, see test/integration/run.js
+npm run test:integration  # in a real VS Code; set VSCODE_PATH, see test/integration/run.ts
 npm run package           # creates the .vsix
 ```
 

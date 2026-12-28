@@ -18,5 +18,6 @@ jobs:
         with:
           node-version: 22
       - uses: typst-community/setup-typst@v4
+      - run: npm ci
       - run: npm test
       - run: npm run package

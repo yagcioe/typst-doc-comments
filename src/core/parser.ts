@@ -1,17 +1,43 @@
-'use strict';
-
 /**
  * Finds Typst snippets in source text. Knows no particular language: a fence's
  * comment prefix is whatever precedes its opening backticks.
- *
- * @typedef {{ line: number, character: number }} Pos zero-based
- * @typedef {{ start: Pos, end: Pos }} Range
- * @typedef {{ code: string, range: Range, inline?: boolean }} Snippet
- * @typedef {{ code: string, prefix: string, line: number }} FenceBody
- *   line is that of the first line of code.
  */
 
-const MAX_LINES = 200;
+/** A zero-based position. */
+export interface Pos {
+  line: number;
+  character: number;
+}
+
+export interface Range {
+  start: Pos;
+  end: Pos;
+}
+
+export interface Snippet {
+  code: string;
+  range: Range;
+  inline?: boolean;
+}
+
+export interface FenceBody {
+  code: string;
+  prefix: string;
+  /** The line of the first line of code. */
+  line: number;
+}
+
+interface Fence {
+  prefix: string;
+  ticks: number;
+  typst: boolean;
+}
+
+interface ReadFence extends Snippet {
+  typst: boolean;
+}
+
+export const MAX_LINES = 200;
 
 const FENCE = /^([\s/!*#\-;%']*)(`{3,})([^`]*)$/;
 const INLINE = /(?<!`)`(\$[^`]*[^`\s$][^`]*\$)`(?!`)/g;
@@ -21,16 +47,14 @@ const INLINE = /(?<!`)`(\$[^`]*[^`\s$][^`]*\$)`(?!`)/g;
 const LINE_COMMENT = /^\s*(?:\/\/|--(?=[\s\-|^[]|$)|#(?=[\s#!:|]|$)|;(?=[\s;]|$)|%(?=[\s%!]|$)|'(?=[\s']|$)|!(?=[\s!<>]|$))/;
 const BLOCK_COMMENT = /^\s*(?:\/\*|\*(?=[\s*/]|$))/;
 
-const BLOCK_DELIMITERS = [['/*', '*/'], ['{-', '-}'], ['--[[', ']]']];
+const BLOCK_DELIMITERS: readonly (readonly [open: string, close: string])[] = [['/*', '*/'], ['{-', '-}'], ['--[[', ']]']];
 
-/** @param {string} text */
-function splitLines(text) {
+export function splitLines(text: string): string[] {
   return text.split(/\r\n|\n|\r/);
 }
 
-/** @param {string} line */
-function parseFence(line) {
-  const m = FENCE.exec(line);
+function parseFence(line: string | undefined): Fence | undefined {
+  const m = line === undefined ? null : FENCE.exec(line);
   if (!m) return undefined;
   const lang = m[3].trim().split(/[\s,{]/)[0].toLowerCase();
   return { prefix: m[1], ticks: m[2].length, typst: lang === 'typst_render' };
@@ -39,15 +63,13 @@ function parseFence(line) {
 /**
  * Reads the fence opened on line `open`. Returns undefined if it is not closed
  * within MAX_LINES or a non-blank line lacks the prefix.
- * @param {string[]} lines
- * @param {number} open
  */
-function readFence(lines, open) {
+function readFence(lines: readonly string[], open: number): ReadFence | undefined {
   const fence = parseFence(lines[open]);
   if (!fence) return undefined;
   const { prefix, ticks, typst } = fence;
   const barePrefix = prefix.trimEnd();
-  const body = [];
+  const body: string[] = [];
   const last = Math.min(lines.length - 1, open + MAX_LINES);
   for (let i = open + 1; i <= last; i++) {
     const line = lines[i];
@@ -74,12 +96,7 @@ function readFence(lines, open) {
   return undefined;
 }
 
-/**
- * @param {string} line
- * @param {number} lineNumber
- * @returns {Snippet[]}
- */
-function inlineSnippets(line, lineNumber) {
+function inlineSnippets(line: string, lineNumber: number): Snippet[] {
   return Array.from(line.matchAll(INLINE), (m) => ({
     code: m[1],
     inline: true,
@@ -90,13 +107,8 @@ function inlineSnippets(line, lineNumber) {
   }));
 }
 
-/**
- * The snippet at a cursor position in a source file.
- * @param {string[]} lines
- * @param {Pos} pos
- * @returns {Snippet | undefined}
- */
-function findSnippetAt(lines, pos) {
+/** The snippet at a cursor position in a source file. */
+export function findSnippetAt(lines: readonly string[], pos: Pos): Snippet | undefined {
   for (let i = pos.line; i >= Math.max(0, pos.line - MAX_LINES); i--) {
     if (!parseFence(lines[i])?.typst) continue;
     const found = readFence(lines, i);
@@ -114,16 +126,13 @@ function findSnippetAt(lines, pos) {
 /**
  * The code of the Typst fence around a cursor position. Unlike findSnippetAt,
  * this includes empty fences and excludes the fence lines and comment prefix.
- * @param {string[]} lines
- * @param {Pos} pos
- * @returns {FenceBody | undefined}
  */
-function findFenceBody(lines, pos) {
+export function findFenceBody(lines: readonly string[], pos: Pos): FenceBody | undefined {
   for (let i = pos.line - 1; i >= Math.max(0, pos.line - MAX_LINES); i--) {
     if (!parseFence(lines[i])?.typst) continue;
     const found = readFence(lines, i);
     if (!found || found.range.end.line <= pos.line) continue;
-    const prefix = lines[i].slice(0, found.range.start.character);
+    const prefix = (lines[i] ?? '').slice(0, found.range.start.character);
     if (pos.character < prefix.length) return undefined;
     return { code: found.code, prefix, line: i + 1 };
   }
@@ -133,10 +142,8 @@ function findFenceBody(lines, pos) {
 /**
  * The code of a fence as a complete Typst document. Columns stay the same,
  * lines move down by lineOffset.
- * @param {FenceBody} body
- * @param {string} preamble
  */
-function embedFence({ code }, preamble) {
+export function embedFence({ code }: FenceBody, preamble: string): { text: string; lineOffset: number } {
   const before = preamble.trim() ? splitLines(preamble) : [];
   return {
     text: [...before, code].join('\n'),
@@ -147,26 +154,23 @@ function embedFence({ code }, preamble) {
 /**
  * All snippets in text already known to be documentation: Markdown from a
  * language server, a comment block or a docstring.
- * @param {string[]} lines
- * @returns {Snippet[]}
  */
-function extractAll(lines) {
-  /** @type {Snippet[]} */
-  const snippets = [];
+export function extractAll(lines: readonly string[]): Snippet[] {
+  const snippets: Snippet[] = [];
   for (let i = 0; i < lines.length; i++) {
     const fence = readFence(lines, i);
     if (fence) {
       if (fence.typst && fence.code.trim()) snippets.push(fence);
       i = fence.range.end.line;
     } else {
-      snippets.push(...inlineSnippets(lines[i], i));
+      snippets.push(...inlineSnippets(lines[i] ?? '', i));
     }
   }
   return snippets;
 }
 
-/** Net bracket depth of a line, ignoring simple string literals. @param {string} line */
-function bracketDelta(line) {
+/** Net bracket depth of a line, ignoring simple string literals. */
+function bracketDelta(line: string): number {
   const code = line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
   let depth = 0;
   for (const c of code) {
@@ -178,26 +182,21 @@ function bracketDelta(line) {
 
 const LINE_MARKER = /^\s*(?:\/{2,}[!<]?|-{2,}(?:\s*[|^](?=\s|$))?|#+[!:|]?|;+|%+!?|'+|!+[<>]?)/;
 
-/** Removes the indentation shared by all non-blank lines. @param {string[]} lines */
-function dedent(lines) {
+/** Removes the indentation shared by all non-blank lines. */
+function dedent(lines: readonly string[]): string[] {
   const indents = lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length);
   const indent = Math.min(...indents);
   return lines.map((l) => l.slice(indent));
 }
 
-/** Dedents text whose first line follows an opening delimiter. @param {string[]} lines */
-function dedentAfterFirst(lines) {
-  return [lines[0].trimStart(), ...dedent(lines.slice(1))];
+/** Dedents text whose first line follows an opening delimiter. */
+function dedentAfterFirst(lines: readonly string[]): string[] {
+  return [(lines[0] ?? '').trimStart(), ...dedent(lines.slice(1))];
 }
 
-/**
- * The text inside a block comment.
- * @param {string[]} lines
- * @param {string} open
- * @param {string} close
- */
-function stripBlock(lines, open, close) {
-  const text = [...lines];
+/** The text inside a block comment. Expects at least one line. */
+function stripBlock(lines: readonly string[], open: string, close: string): string[] {
+  const text = [...lines] as [string, ...string[]];
   text[0] = text[0].trimStart().slice(open.length);
   const last = text.length - 1;
   text[last] = text[last].trimEnd().slice(0, -close.length);
@@ -216,10 +215,8 @@ const ATTRIBUTE = /^\s*(?:#!?\[|@[\w:]|\[)/;
 /**
  * If line `end` is the last line of an attribute or decorator, returns its
  * first line.
- * @param {string[]} lines
- * @param {number} end
  */
-function attributeStart(lines, end) {
+function attributeStart(lines: readonly string[], end: number): number | undefined {
   for (let start = end; start >= Math.max(0, end - 50); start--) {
     if (!ATTRIBUTE.test(lines[start])) continue;
     let depth = 0;
@@ -234,11 +231,8 @@ function attributeStart(lines, end) {
 /**
  * The text of the comment block directly above a definition, skipping
  * attributes.
- * @param {string[]} lines
- * @param {number} definition
- * @returns {string[]}
  */
-function commentAbove(lines, definition) {
+function commentAbove(lines: readonly string[], definition: number): string[] {
   let i = definition - 1;
   while (i >= 0) {
     // `#` lines and `//` lines are comments even if they contain brackets,
@@ -265,13 +259,8 @@ function commentAbove(lines, definition) {
   return dedent(lines.slice(first, i + 1).map((line) => line.replace(LINE_MARKER, '')));
 }
 
-/**
- * The Python docstring directly below a definition.
- * @param {string[]} lines
- * @param {number} definition
- * @returns {string[]}
- */
-function docstringBelow(lines, definition) {
+/** The Python docstring directly below a definition. */
+function docstringBelow(lines: readonly string[], definition: number): string[] {
   if (!/^\s*(?:async\s+def|def|class)\s/.test(lines[definition] ?? '')) return [];
   let i = definition;
   let depth = 0;
@@ -285,7 +274,7 @@ function docstringBelow(lines, definition) {
 
   const open = /^(\s*)([rRuU]?)("""|''')/.exec(lines[i] ?? '');
   if (!open) return [];
-  const doc = [];
+  const doc: string[] = [];
   let rest = open[1] + lines[i].slice(open[0].length);
   for (let n = 0; n <= 1000; n++) {
     const end = rest.indexOf(open[3]);
@@ -302,10 +291,8 @@ const TAG = /^\s*[@\\:][a-zA-Z]/;
 /**
  * Adds Markdown line breaks outside fences: before tags such as `@param`, or
  * after every line.
- * @param {string[]} lines
- * @param {boolean} everywhere
  */
-function keepLineBreaks(lines, everywhere) {
+function keepLineBreaks(lines: readonly string[], everywhere: boolean): string[] {
   const result = [...lines];
   for (let i = 0; i < lines.length - 1; i++) {
     const fence = readFence(lines, i);
@@ -318,11 +305,8 @@ function keepLineBreaks(lines, everywhere) {
 /**
  * The documentation of the definition on the given line, as Markdown without
  * comment markers. Empty if it contains no snippets.
- * @param {string[]} lines
- * @param {number} definition
- * @returns {string[]}
  */
-function findDoc(lines, definition) {
+export function findDoc(lines: readonly string[], definition: number): string[] {
   const above = commentAbove(lines, definition);
   if (extractAll(above).length) return keepLineBreaks(above, false);
   // Docstring sections such as "Args:" rely on their line breaks.
@@ -332,11 +316,12 @@ function findDoc(lines, definition) {
 
 /**
  * Replaces snippets in Markdown. Fenced ones become paragraphs of their own.
- * @param {string[]} lines
- * @param {Snippet[]} snippets as returned by extractAll(lines)
- * @param {string[]} replacements one for each snippet
+ * @param snippets as returned by extractAll(lines)
+ * @param replacements one for each snippet
  */
-function replaceSnippets(lines, snippets, replacements) {
+export function replaceSnippets(
+  lines: readonly string[], snippets: readonly Snippet[], replacements: readonly string[]
+): string {
   const result = [...lines];
   // Backwards, so that earlier positions stay valid.
   for (let i = snippets.length - 1; i >= 0; i--) {
@@ -352,7 +337,3 @@ function replaceSnippets(lines, snippets, replacements) {
   }
   return result.join('\n');
 }
-
-module.exports = {
-  MAX_LINES, splitLines, findSnippetAt, findFenceBody, embedFence, extractAll, findDoc, replaceSnippets,
-};

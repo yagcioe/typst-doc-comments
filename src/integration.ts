@@ -1,0 +1,163 @@
+import * as vscode from 'vscode';
+import { splitLines, extractAll } from './core/parser';
+
+/*
+ * VS Code does not let extensions change each other's hovers. Some language
+ * extensions export their language client, though, whose middleware can be
+ * extended. None of this is a stable API: if anything is missing, the caller
+ * shows a hover section of its own instead. So everything taken from other
+ * extensions is `unknown` until checked.
+ */
+
+type ProvideHoverSignature = (
+  document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken
+) => vscode.ProviderResult<vscode.Hover>;
+
+/** The part of vscode-languageclient's middleware that is used here. */
+interface Middleware {
+  provideHover?: ((
+    this: Middleware,
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken,
+    next: ProvideHoverSignature
+  ) => vscode.ProviderResult<vscode.Hover>) | undefined;
+}
+
+type ProvideHover = NonNullable<Middleware['provideHover']>;
+
+/** The part of vscode-languageclient's LanguageClient that is used here. */
+interface LanguageClient {
+  clientOptions: { middleware?: Middleware };
+}
+
+interface Server {
+  extension: string;
+  language: string;
+  schemes: string[];
+  /**
+   * Whether the hover differs from the comment in the source, so that fences
+   * can no longer be found in it.
+   */
+  rewritesDocs: boolean;
+  /** Finds the language client in the extension's exports. */
+  getClient: (exports: unknown) => unknown;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isLanguageClient(value: unknown): value is LanguageClient {
+  return isObject(value) && isObject(value['clientOptions']);
+}
+
+const SERVERS: readonly Server[] = [
+  {
+    extension: 'rust-lang.rust-analyzer',
+    language: 'rust',
+    schemes: ['file'],
+    rewritesDocs: false,
+    getClient: (exports) => (isObject(exports) ? exports['client'] : undefined),
+  },
+  {
+    extension: 'ms-python.vscode-pylance',
+    language: 'python',
+    schemes: ['file', 'untitled'],
+    rewritesDocs: true,
+    getClient: (exports) => {
+      const client = isObject(exports) ? exports['client'] : undefined;
+      const getClient = isObject(client) ? client['getClient'] : undefined;
+      return typeof getClient === 'function' ? getClient.call(client) : undefined;
+    },
+  },
+];
+
+const CHECK_INTERVAL_MS = 3000;
+const SEPARATOR = /\r?\n---\r?\n/;
+
+/** Puts rendered snippets into the hovers of language servers. */
+export class HoverIntegration implements vscode.Disposable {
+  private readonly patched = new Map<Middleware, { original: Middleware['provideHover']; replacement: ProvideHover }>();
+  /** Servers whose current client includes our images. */
+  private readonly connected = new Set<Server>();
+  private readonly timer: NodeJS.Timeout;
+
+  constructor(
+    private readonly render: (lines: string[], document: vscode.TextDocument) => Promise<string>,
+    private readonly findDocs: (
+      document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken
+    ) => Promise<string[][]>,
+    private readonly isEnabled: (document: vscode.TextDocument) => boolean
+  ) {
+    // Servers start late and get a new client when restarted.
+    this.timer = setInterval(() => SERVERS.forEach((s) => void this.connect(s)), CHECK_INTERVAL_MS);
+  }
+
+  dispose(): void {
+    clearInterval(this.timer);
+    for (const [middleware, { original, replacement }] of this.patched) {
+      if (middleware.provideHover === replacement) middleware.provideHover = original;
+    }
+    this.patched.clear();
+  }
+
+  /** Whether the language server's hover for a document includes our images. */
+  covers(document: vscode.TextDocument): boolean {
+    const server = SERVERS.find((s) => s.language === document.languageId && s.schemes.includes(document.uri.scheme));
+    return server !== undefined && this.connected.has(server);
+  }
+
+  private async connect(server: Server): Promise<void> {
+    try {
+      const extension = vscode.extensions.getExtension<unknown>(server.extension);
+      const client: unknown = extension?.isActive ? await server.getClient(extension.exports) : undefined;
+      if (!isLanguageClient(client)) {
+        this.connected.delete(server);
+        return;
+      }
+      const middleware = (client.clientOptions.middleware ??= {});
+      this.connected.add(server);
+      if (this.patched.has(middleware)) return;
+      const original = middleware.provideHover;
+      const replacement: ProvideHover = async (document, position, token, next) => {
+        const hover = await (original ? original.call(middleware, document, position, token, next) : next(document, position, token));
+        try {
+          if (hover && this.isEnabled(document)) await this.extend(hover, server, document, position, token);
+        } catch (error) {
+          console.error('typst-doc-comments:', error);
+        }
+        return hover;
+      };
+      middleware.provideHover = replacement;
+      this.patched.set(middleware, { original, replacement });
+    } catch (error) {
+      this.connected.delete(server);
+      console.error('typst-doc-comments:', error);
+    }
+  }
+
+  private async extend(
+    hover: vscode.Hover,
+    server: Server,
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken
+  ): Promise<void> {
+    const contents = hover.contents.filter((c) => c instanceof vscode.MarkdownString);
+    if (!server.rewritesDocs) {
+      await Promise.all(contents.map(async (content) => {
+        const lines = splitLines(content.value);
+        if (extractAll(lines).length) content.value = await this.render(lines, document);
+      }));
+      return;
+    }
+    const docs = await this.findDocs(document, position, token);
+    if (!docs.length) return;
+    const rendered = (await Promise.all(docs.map((d) => this.render(d, document)))).join('\n\n---\n\n');
+    // The signature comes first, then a rule, then the documentation.
+    const content = contents.find((c) => SEPARATOR.test(c.value));
+    if (content) content.value = `${content.value.split(SEPARATOR, 1)[0]}\n\n---\n\n${rendered}`;
+    else hover.contents.push(new vscode.MarkdownString(rendered));
+  }
+}

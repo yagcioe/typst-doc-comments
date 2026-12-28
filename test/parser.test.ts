@@ -1,13 +1,12 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { splitLines, findSnippetAt, findFenceBody, embedFence, extractAll, findDoc, replaceSnippets } = require('../src/core/parser');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { splitLines, findSnippetAt, findFenceBody, embedFence, extractAll, findDoc, replaceSnippets } from '../src/core/parser';
 
-const at = (text, line, character = 0) => findSnippetAt(splitLines(text), { line, character });
-const docs = (text, line) => extractAll(findDoc(splitLines(text), line)).map((s) => s.code);
+const at = (text: string, line: number, character = 0) => findSnippetAt(splitLines(text), { line, character });
+const docs = (text: string, line: number) => extractAll(findDoc(splitLines(text), line)).map((s) => s.code);
 
 const F = '```';
-const styles = {
+const styles: Record<string, [prefix: string, before: string, after?: string]> = {
   'Rust ///': ['/// ', ''],
   'Rust //!': ['//! ', ''],
   'JSDoc': [' * ', '/**\n', '\n */'],
@@ -25,7 +24,7 @@ for (const [name, [p, before, after = '']] of Object.entries(styles)) {
       for (let i = 0; i < 5; i++) {
         const s = at(text, first + i);
         assert.equal(s?.code, 'x^2\n\n  + y');
-        assert.deepEqual(s.range, {
+        assert.deepEqual(s?.range, {
           start: { line: first, character: p.length },
           end: { line: first + 4, character: p.length + 3 },
         });
@@ -36,7 +35,7 @@ for (const [name, [p, before, after = '']] of Object.entries(styles)) {
 }
 
 test('only typst_render fences are snippets', () => {
-  assert.equal(at(`// ${F}typst_render\n// = A\n// ${F}`, 1).code, '= A');
+  assert.equal(at(`// ${F}typst_render\n// = A\n// ${F}`, 1)?.code, '= A');
   for (const lang of ['typst', 'typ', 'typm']) assert.equal(at(`// ${F}${lang}\n// = A\n// ${F}`, 1), undefined);
 });
 
@@ -52,17 +51,17 @@ test('ignores other, unclosed, empty and interrupted fences', () => {
 test('text between two fences is not a snippet', () => {
   const text = `/// ${F}typst_render\n/// a\n/// ${F}\n/// text\n/// ${F}typst_render\n/// b\n/// ${F}`;
   assert.equal(at(text, 3), undefined);
-  assert.equal(at(text, 5).code, 'b');
+  assert.equal(at(text, 5)?.code, 'b');
 });
 
 test('a longer fence may contain shorter ones', () => {
-  assert.equal(at(`// ${F}\`typst_render\n// ${F}rust\n// x\n// ${F}\n// y\n// ${F}\``, 4).code, `${F}rust\nx\n${F}\ny`);
+  assert.equal(at(`// ${F}\`typst_render\n// ${F}rust\n// x\n// ${F}\n// y\n// ${F}\``, 4)?.code, `${F}rust\nx\n${F}\ny`);
 });
 
 test('inline math in comments, only under the cursor', () => {
   const line = '/// Area `$ pi r^2 $` and `$x$`.';
-  assert.equal(at(line, 0, 12).code, '$ pi r^2 $');
-  assert.equal(at(line, 0, 28).code, '$x$');
+  assert.equal(at(line, 0, 12)?.code, '$ pi r^2 $');
+  assert.equal(at(line, 0, 28)?.code, '$x$');
   assert.equal(at(line, 0, 5), undefined);
   for (const p of ['# ', '-- | ', ' * ', '/** ', '; ', '% ', "' ", '//', '! ']) {
     assert.equal(at(`${p}\`$x$\``, 0, p.length + 2)?.code, '$x$', p);
@@ -109,7 +108,7 @@ test('Python docstring below', () => {
   assert.deepEqual(docs('def f():\n    x = r"""`$x$`"""', 0), []);
 });
 
-const rendered = (text, line) => {
+const rendered = (text: string, line: number) => {
   const doc = findDoc(splitLines(text), line);
   const snippets = extractAll(doc);
   return replaceSnippets(doc, snippets, snippets.map((s) => `<${s.code}>`));
@@ -118,7 +117,7 @@ const rendered = (text, line) => {
 test('snippets are replaced in place, without comment markers', () => {
   const expected = 'A <$a$> b <$c$>.\n\n\n<x>\n\nEnd';
   const body = ['A `$a$` b `$c$`.', '', `${F}typst_render`, 'x', F, 'End'];
-  const prefixed = (p) => body.map((l) => (p + l).trimEnd()).join('\n');
+  const prefixed = (p: string) => body.map((l) => (p + l).trimEnd()).join('\n');
   assert.equal(rendered(`${prefixed('/// ')}\nfn f() {}`, 6), expected);
   assert.equal(rendered(`${prefixed('-- ')}\nf = 1`, 6), expected);
   assert.equal(rendered(`/**\n${prefixed(' * ')}\n */\nf()`, 8).trim(), expected);
@@ -135,7 +134,7 @@ test('list bullets, tags and docstring lines keep their structure', () => {
 });
 
 test('fence body under the cursor, also when empty', () => {
-  const body = (text, line, character) => findFenceBody(splitLines(text), { line, character });
+  const body = (text: string, line: number, character: number) => findFenceBody(splitLines(text), { line, character });
   const text = `x\n  /// ${F}typst_render\n  /// a\n  /// b\n  /// ${F}\n  /// c\n  /// ${F}typst_render\n  /// \n  /// ${F}`;
   assert.deepEqual(body(text, 3, 7), { code: 'a\nb', prefix: '  /// ', line: 2 });
   assert.deepEqual(body(text, 7, 6), { code: '', prefix: '  /// ', line: 7 });

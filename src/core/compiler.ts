@@ -1,28 +1,30 @@
-'use strict';
-
-const { execFile } = require('node:child_process');
-const { createHash } = require('node:crypto');
-const { mkdir } = require('node:fs/promises');
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 
 const TIMEOUT_MS = 15_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
 
 /** An error whose message is meant to be shown to the user. */
-class TypstError extends Error {}
+export class TypstError extends Error {}
 
-/**
- * @typedef {{ textSize: number, textColor: string, preamble: string, inline?: boolean }} Style
- *   inline: crop tightly, for use within a line of text.
- * @typedef {{ source: string, preambleStart: number, snippetStart: number }} Source
- *   preambleStart and snippetStart count the lines before each part.
- */
+export interface Style {
+  textSize: number;
+  textColor: string;
+  preamble: string;
+  /** Crop tightly, for use within a line of text. */
+  inline?: boolean | undefined;
+}
 
-/**
- * @param {{ code: string }} snippet
- * @param {Style} style
- * @returns {Source}
- */
-function buildSource(snippet, style) {
+export interface Source {
+  source: string;
+  /** Number of lines before the preamble. */
+  preambleStart: number;
+  /** Number of lines before the snippet. */
+  snippetStart: number;
+}
+
+export function buildSource(snippet: { code: string }, style: Style): Source {
   // Glyphs may reach beyond their line, by an amount that grows with the text
   // size. Blocks get a margin in em, which also follows a size set at the start
   // of the snippet. Inline images are cropped tightly, so lines must fit glyphs.
@@ -34,35 +36,33 @@ function buildSource(snippet, style) {
     `#set page(width: auto, height: auto, ${page}, fill: none)${style.inline ? '; #set par(leading: 0pt)' : ''}`,
     `#set text(size: ${Number(style.textSize) || 11}pt, fill: rgb("${style.textColor}")${edges})`,
   ];
-  const preamble = style.preamble.trim() ? style.preamble.split(/\r\n|\n|\r/) : [];
+  const preamble = String(style.preamble ?? '');
+  const preambleLines = preamble.trim() ? preamble.split(/\r\n|\n|\r/) : [];
   return {
-    source: [...setup, ...preamble, snippet.code].join('\n'),
+    source: [...setup, ...preambleLines, snippet.code].join('\n'),
     preambleStart: setup.length,
-    snippetStart: setup.length + preamble.length,
+    snippetStart: setup.length + preambleLines.length,
   };
 }
 
-/**
- * Rewrites the CLI's short diagnostics to refer to lines of the snippet.
- * @param {string} stderr
- * @param {Source} source
- */
-function formatErrors(stderr, source) {
-  const messages = [];
+/** Rewrites the CLI's short diagnostics to refer to lines of the snippet. */
+export function formatErrors(stderr: string, source: Source): string {
+  const messages: string[] = [];
   for (const line of stderr.split(/\r?\n/)) {
     const m = /<stdin>:(\d+):\d+: (error|warning): (.*)$/.exec(line);
     if (!m) {
       if (line.trim() && !/: warning: |^warning: /.test(line)) messages.push(line.trim());
       continue;
     }
-    if (m[2] === 'warning') continue;
-    const n = Number(m[1]);
+    const [, lineNumber, severity, message] = m;
+    if (severity === 'warning') continue;
+    const n = Number(lineNumber);
     if (n > source.snippetStart) {
-      messages.push(`line ${n - source.snippetStart}: ${m[3]}`);
+      messages.push(`line ${n - source.snippetStart}: ${message}`);
     } else if (n > source.preambleStart) {
-      messages.push(`preamble line ${n - source.preambleStart}: ${m[3]}`);
+      messages.push(`preamble line ${n - source.preambleStart}: ${message}`);
     } else {
-      messages.push(m[3]);
+      messages.push(message);
     }
   }
   return messages.join('\n') || 'Typst failed without an error message.';
@@ -71,17 +71,13 @@ function formatErrors(stderr, source) {
 /**
  * Compiles to SVG. `root` is an otherwise empty folder, so that snippets cannot
  * read project files.
- * @param {string} typstPath
- * @param {Source} source
- * @param {string} root
- * @returns {Promise<string>}
  */
-async function compile(typstPath, source, root) {
+export async function compile(typstPath: string, source: Source, root: string): Promise<string> {
   await mkdir(root, { recursive: true });
   const args = ['compile', '--root', root, '--format', 'svg', '--diagnostic-format', 'short', '-', '-'];
   // cwd matters too: Windows looks for executables there first.
-  const options = { cwd: root, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT, windowsHide: true };
-  return new Promise((resolve, reject) => {
+  const options = { cwd: root, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT, windowsHide: true, encoding: 'utf8' } as const;
+  return new Promise<string>((resolve, reject) => {
     const child = execFile(typstPath, args, options, (error, stdout, stderr) => {
       if (!error) resolve(stdout);
       else if (error.code === 'ENOENT') {
@@ -101,9 +97,6 @@ async function compile(typstPath, source, root) {
   });
 }
 
-/** @param {string} typstPath @param {string} source */
-function hash(typstPath, source) {
+export function hash(typstPath: string, source: string): string {
   return createHash('sha256').update(typstPath).update('\0').update(source).digest('hex');
 }
-
-module.exports = { TypstError, buildSource, formatErrors, compile, hash };

@@ -1,12 +1,14 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { buildSource, formatErrors, compile, hash } = require('../src/core/compiler');
-const { PromiseCache } = require('../src/core/cache');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { buildSource, formatErrors, compile, hash, type Style } from '../src/core/compiler';
+import { PromiseCache } from '../src/core/cache';
+
+// Compiled to out/test.
+const repo = path.resolve(__dirname, '../..');
 
 const typst = process.env.TYPST_PATH || 'typst';
 const skip = spawnSync(typst, ['--version']).status === 0 ? false : 'typst CLI not found';
@@ -14,8 +16,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'typst-doc-'));
 const root = path.join(tmp, 'root');
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const style = { textSize: 11, textColor: '#cccccc', preamble: '' };
-const render = (code, over = {}) => compile(typst, buildSource({ code }, { ...style, ...over }), root);
+const style: Style = { textSize: 11, textColor: '#cccccc', preamble: '' };
+const render = (code: string, over: Partial<Style> = {}) => compile(typst, buildSource({ code }, { ...style, ...over }), root);
 
 for (const textColor of ['#333333', '#cccccc']) {
   test(`renders math and markup with ${textColor}`, { skip }, async () => {
@@ -28,7 +30,7 @@ for (const textColor of ['#333333', '#cccccc']) {
 }
 
 test('inline images are tight but tall enough for subscripts', { skip }, async () => {
-  const height = async (code, inline) => Number(/height="([\d.]+)pt"/.exec(await render(code, { inline }))[1]);
+  const height = async (code: string, inline: boolean) => Number(/height="([\d.]+)pt"/.exec(await render(code, { inline }))?.[1]);
   assert.ok(await height('$x$', true) < await height('$x$', false));
   assert.ok(await height('$x_(y_j)$', true) > await height('$x$', true) + 2);
 });
@@ -60,7 +62,7 @@ test('formatErrors drops warnings', () => {
 });
 
 test('cache shares promises, evicts the oldest and drops failures', async () => {
-  const cache = new PromiseCache(2);
+  const cache = new PromiseCache<number>(2);
   let calls = 0;
   const make = async () => ++calls;
   assert.equal(cache.get('a', make), cache.get('a', make));
@@ -76,7 +78,7 @@ test('cache shares promises, evicts the oldest and drops failures', async () => 
 const cargo = spawnSync('cargo', ['--version']).status === 0;
 test('cargo test --doc ignores Typst fences', { skip: cargo ? false : 'cargo not found' }, () => {
   const result = spawnSync('cargo', ['test', '--doc', '--offline'], {
-    cwd: path.join(__dirname, 'fixtures', 'rust'),
+    cwd: path.join(repo, 'test', 'fixtures', 'rust'),
     env: { ...process.env, CARGO_TARGET_DIR: path.join(tmp, 'target') },
     encoding: 'utf8',
   });
@@ -85,7 +87,7 @@ test('cargo test --doc ignores Typst fences', { skip: cargo ? false : 'cargo not
 });
 
 test('leaves room for glyphs that reach beyond their line', () => {
-  const style = { textSize: 40, textColor: '#000000', preamble: '' };
+  const style: Style = { textSize: 40, textColor: '#000000', preamble: '' };
   // The margin has to grow with the text, and inline images have to fit descenders.
   assert.match(buildSource({ code: 'g' }, style).source, /margin: \(x: 6pt, y: 2pt \+ 0\.6em\)/);
   assert.match(buildSource({ code: '$g$' }, { ...style, inline: true }).source, /bottom-edge: "bounds"/);
