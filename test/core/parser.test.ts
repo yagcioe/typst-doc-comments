@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitLines, findSnippetAt, findFenceBody, embedFence, extractAll, findDoc, replaceSnippets } from '../../src/core/parser';
+import { altText, splitLines, findSnippetAt, findFenceBody, embedFence, extractAll, findDoc, replaceSnippets } from '../../src/core/parser';
 
 const at = (text: string, line: number, character = 0) => findSnippetAt(splitLines(text), { line, character });
 const rendered = (text: string, line: number) => {
@@ -114,4 +114,11 @@ test('embedded fences keep columns and count added lines', () => {
   assert.deepEqual(embedFence(body, '#let c = 1\r\n#let d = 2'),
     { text: '#let c = 1\n#let d = 2\na\nb', lineOffset: 2 });
   assert.deepEqual(embedFence(body, ' '), { text: 'a\nb', lineOffset: 0 });
+});
+
+test('alt text is the source on one line, escaped and shortened', () => {
+  assert.equal(altText('$ a_[i]\n  + b $'), 'Typst: $ a_\\[i\\] + b $');
+  const long = altText(`$ ${'x + '.repeat(100)}y $`);
+  assert.equal(long.length, 'Typst: '.length + 200);
+  assert.ok(long.endsWith('…'));
 });

@@ -10,7 +10,7 @@ test('unset settings get their defaults', () => {
 });
 
 test('valid settings are kept', () => {
-  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'], rendering: 'manual' };
+  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'], rendering: 'manual', background: 'opaque' };
   assert.deepEqual(validate(settings), { settings: { ...settings, typstPath: '/opt/typst' }, problems: [] });
   assert.equal(validate({ typstPath: '  ' }).settings.typstPath, 'typst');
 });

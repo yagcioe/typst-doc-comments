@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { Skipped, env, evaluate, hover, log, open, ours, requires, screenshot, sleep, until, type Tests } from './helpers';
+import { IMAGE, Skipped, env, evaluate, hover, log, open, ours, requires, screenshot, sleep, until, type Tests } from './helpers';
 import { tests as javascript } from '../languages/javascript/integration';
 import { tests as lua } from '../languages/lua/integration';
 import { tests as rust } from '../languages/rust/integration';
@@ -33,7 +33,7 @@ const general: Tests = {
       assert.ok(link(snippet), JSON.stringify(snippet));
       assert.deepEqual(ours(snippet), []);
       await vscode.commands.executeCommand('typstDocComments.render', { uri: document.uri.toString(), line: 3, character: 6 });
-      assert.match(ours(await all(3, 6))[0] ?? '', /!\[Typst\]\(data:/);
+      assert.match(ours(await all(3, 6))[0] ?? '', new RegExp(`${IMAGE}data:`));
 
       // A symbol: the language server's hover and the link, then the image.
       const symbol = await until(async () => { const r = await all(2, 2); return link(r) && r; }, 30_000);
@@ -41,7 +41,7 @@ const general: Tests = {
       assert.deepEqual(ours(symbol), []);
       await vscode.commands.executeCommand('typstDocComments.render', { uri: document.uri.toString(), line: 2, character: 2 });
       const rendered = await all(2, 2);
-      assert.match(ours(rendered).join(), /Doc !\[Typst\]\(data:/);
+      assert.match(ours(rendered).join(), new RegExp(`Doc ${IMAGE}data:`));
       assert.ok(!link(rendered));
     } finally {
       await config.update('rendering', undefined, vscode.ConfigurationTarget.Global);

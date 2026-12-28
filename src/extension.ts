@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, type Snippet } from './core/parser';
+import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, altText, type Snippet } from './core/parser';
 import { TypstError, buildSource, compile, hash, knownVersion, typstVersion } from './core/compiler';
 import { PromiseCache } from './core/cache';
 import { Cancelled, JobQueue } from './core/queue';
@@ -66,7 +66,7 @@ class Renderer {
     const markdown = new vscode.MarkdownString();
     try {
       const image = await this.image(snippet, settings, false, options);
-      markdown.appendMarkdown(`![Typst](${image.data ?? await this.file(image)})`);
+      markdown.appendMarkdown(`![${altText(snippet.code)}](${image.data ?? await this.file(image)})`);
     } catch (error) {
       if (error instanceof NotRendered) return undefined;
       markdown.appendCodeblock(errorText(error), 'text');
@@ -93,11 +93,12 @@ class Renderer {
         }
         return `\`${errorText(image.error).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
       }
+      const alt = altText(snippets[i].code);
       if (image.data && image.data.length <= budget) {
         budget -= image.data.length;
-        return `![Typst](${image.data})`;
+        return `![${alt}](${image.data})`;
       }
-      return `![Typst](${await this.file(image)})`;
+      return `![${alt}](${await this.file(image)})`;
     }));
     return { markdown: replaceSnippets(lines, snippets, replacements), missing, rendered: snippets.length - missing };
   }
@@ -118,6 +119,7 @@ class Renderer {
     const source = buildSource(snippet, {
       textSize: settings.textSize,
       textColor: textColor(),
+      background: settings.background === 'opaque' ? backgroundColor() : undefined,
       preamble: settings.preamble,
       inline,
       version,
@@ -196,6 +198,16 @@ function renderLink(uri: vscode.Uri, position: vscode.Position): vscode.Markdown
 function errorText(error: unknown): string {
   if (!(error instanceof TypstError)) console.error('typst-doc-comments:', error);
   return `Typst: ${error instanceof Error ? error.message : error}`;
+}
+
+/** The background of hovers in the current theme. */
+function backgroundColor(): string {
+  switch (vscode.window.activeColorTheme.kind) {
+    case vscode.ColorThemeKind.Light: return '#ffffff';
+    case vscode.ColorThemeKind.HighContrastLight: return '#ffffff';
+    case vscode.ColorThemeKind.HighContrast: return '#000000';
+    default: return '#1f1f1f';
+  }
 }
 
 function textColor(): string {

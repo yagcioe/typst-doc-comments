@@ -1,7 +1,7 @@
 // Tests in VS Code with fixture/sample.js, which the TypeScript server reads.
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { log, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
+import { IMAGE, log, open, hover, ours, until, shownImages, type Tests } from '../../integration/helpers';
 
 export const tests: Tests = {
   async 'snippet hover: inline math, large file image, error line'() {
@@ -23,7 +23,9 @@ export const tests: Tests = {
     });
     assert.ok(result);
     assert.equal(result.length, 1);
-    assert.match(result[0] ?? '', /^\s*Matrix, see !\[Typst\]\(data:[^)]*\)\. Plain text costs \$5\.\s+!\[Typst\]\(file:[^)]*\)\s+Text after/);
+    assert.match(result[0] ?? '', new RegExp(String.raw`^\s*Matrix, see ${IMAGE}data:[^)]*\)\. Plain text costs \$5\.\s+${IMAGE}file:[^)]*\)\s+Text after`));
+    // The alt text shows the source where the image cannot be loaded.
+    assert.match(result[0] ?? '', /!\[Typst: \$ a_\(i j\) \$\]/);
   },
   async 'invalid workspace settings fall back instead of breaking hovers'() {
     const { uri, find } = await open('javascript/sample.js');
@@ -34,7 +36,7 @@ export const tests: Tests = {
       await config.update('excludeLanguages', 'javascriptreact', target);
       const inline = ours(await hover(uri, find('$ a_(i j)')));
       assert.equal(inline.length, 1);
-      assert.match(inline[0] ?? '', /!\[Typst\]\(data:image\/svg\+xml/);
+      assert.match(inline[0] ?? '', new RegExp(`${IMAGE}data:image/svg\\+xml`));
       const symbol = await until(async () => {
         const r = ours(await hover(uri, find('matrix(broken')));
         return r.length && r;

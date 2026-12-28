@@ -63,11 +63,19 @@ This uses the server that comes with Tinymist, in a process of its own that star
 | `typstDocComments.preamble` | empty | Code placed before every snippet, such as shared `#let` definitions |
 | `typstDocComments.textSize` | `11` | Text size in points |
 | `typstDocComments.excludeLanguages` | `["markdown", "typst"]` | Languages without Typst hovers |
+| `typstDocComments.background` | `transparent` | `opaque`: images have the background of your theme, so that they stay readable on other backgrounds |
 | `typstDocComments.rendering` | `automatic` | `manual`: hovers show the documentation as written, with a link to render it. User settings only. |
 
 ## Manual rendering
 
 By default, hovering renders snippets with the Typst CLI, which downloads packages from Typst Universe on first use, and Tinymist starts for files with `typst_render` blocks. To decide yourself when Typst runs, for example on a metered connection, set `typstDocComments.rendering` to `manual` in your user settings. Hovers then show the documentation as written and images rendered before, with a "Render Typst" link; the command "Render Typst at Cursor" does the same. Tinymist is not started, so there are no suggestions in Typst blocks. Workspace Trust applies as before.
+
+## Live Share
+
+In a Live Share session, install the extension and the Typst CLI on the host. Guests then see the host's hovers, including the images; their own copy of the extension stays inactive, because the shared files are not local to them.
+
+- The images are rendered in the host's theme. If guests use a theme with another background, set `typstDocComments.background` to `opaque` on the host, so that every image brings its own background.
+- Large images are files on the host, which guests may not be able to load. They then see the Typst source instead.
 
 ## Commands
 

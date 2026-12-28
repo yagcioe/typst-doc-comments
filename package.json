@@ -385,6 +385,20 @@
           "scope": "application",
           "description": "When Typst snippets are rendered. Can only be set in the user settings."
         },
+        "typstDocComments.background": {
+          "type": "string",
+          "enum": [
+            "transparent",
+            "opaque"
+          ],
+          "enumDescriptions": [
+            "Images take the background of the hover.",
+            "Images have the background of the current theme, so that they stay readable on other backgrounds, such as for Live Share guests with another theme."
+          ],
+          "default": "transparent",
+          "scope": "window",
+          "description": "Background of rendered images."
+        },
         "typstDocComments.excludeLanguages": {
           "type": "array",
           "items": {

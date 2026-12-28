@@ -349,6 +349,19 @@ export function findDoc(lines: readonly string[], definition: number): string[] 
   return extractAll(below).length ? keepLineBreaks(below, true) : [];
 }
 
+const MAX_ALT_TEXT = 200;
+
+/**
+ * The alt text of a snippet's image: its source on one line. Shown where the
+ * image cannot be loaded, such as on another machine, and read by screen
+ * readers.
+ */
+export function altText(code: string): string {
+  const text = code.replace(/\s+/g, ' ').trim();
+  const short = text.length > MAX_ALT_TEXT ? `${text.slice(0, MAX_ALT_TEXT - 1)}…` : text;
+  return `Typst: ${short.replace(/[\\[\]]/g, '\\$&')}`;
+}
+
 /**
  * Replaces snippets in Markdown. Fenced ones become paragraphs of their own.
  * @param snippets as returned by extractAll(lines)

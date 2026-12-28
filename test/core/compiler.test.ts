@@ -105,3 +105,12 @@ test('versions are read from typst --version', () => {
   assert.deepEqual(parseVersion('typst 1.2.0'), [1, 2]);
   assert.equal(parseVersion('something else'), undefined);
 });
+
+test('an opaque background fills the page, a transparent one does not', () => {
+  assert.match(buildSource({ code: 'x' }, style).source, /fill: none\)/);
+  assert.match(buildSource({ code: 'x' }, { ...style, background: '#1f1f1f' }).source, /fill: rgb\("#1f1f1f"\)\)/);
+});
+
+test('an opaque background is drawn', { skip }, async () => {
+  assert.match(await render('$x$', { background: '#1f1f1f' }), /fill="#1f1f1f"/);
+});

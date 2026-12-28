@@ -47,7 +47,11 @@ export const values = (hovers: vscode.Hover[]) =>
   hovers.flatMap((h) => h.contents).map((c) => (typeof c === 'string' ? c : c.value));
 export const hover = async (uri: vscode.Uri, position: vscode.Position) =>
   values(await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', uri, position));
-export const ours = (contents: string[]) => contents.filter((v) => v.includes('![Typst](') || v.includes('Typst: '));
+/** The start of a rendered image in hover Markdown, whose alt text is "Typst: " and the source. */
+export const IMAGE = String.raw`!\[Typst(?::(?:\\.|[^\]\\])*)?\]\(`;
+/** Number of rendered images in hover Markdown. */
+export const countImages = (markdown: string) => markdown.match(new RegExp(IMAGE, 'g'))?.length ?? 0;
+export const ours = (contents: string[]) => contents.filter((v) => countImages(v) > 0 || v.includes('Typst: '));
 
 /** Repeats `check` until it returns a truthy value or the time is up, and returns its last result. */
 export async function until<T>(check: () => T | Promise<T>, ms = 60_000): Promise<T> {
@@ -108,7 +112,7 @@ export async function shownImages(
   editor.selection = new vscode.Selection(position, position);
   editor.revealRange(editor.selection, vscode.TextEditorRevealType.InCenter);
   // Language servers may still be starting; an open hover does not refresh.
-  await until(async () => ours(await hover(editor.document.uri, position)).join().split('![Typst](').length > count, 40_000);
+  await until(async () => countImages(ours(await hover(editor.document.uri, position)).join()) >= count, 40_000);
   const expression = `JSON.stringify([...document.querySelectorAll('.monaco-hover img')]
     .map((i) => ({ src: i.src.slice(0, 30), width: i.naturalWidth })))`;
   let images: ShownImage[] = [];

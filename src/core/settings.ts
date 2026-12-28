@@ -12,7 +12,12 @@ export interface Settings {
   excludeLanguages: string[];
   /** Whether hovers compile snippets, or only the command "Render Typst at Cursor" does. */
   rendering: Rendering;
+  /** Whether images have the theme's background, which keeps them readable on any other background. */
+  background: Background;
 }
+
+export type Background = 'transparent' | 'opaque';
+const BACKGROUNDS: readonly Background[] = ['transparent', 'opaque'];
 
 export type Rendering = 'automatic' | 'manual';
 const RENDERINGS: readonly Rendering[] = ['automatic', 'manual'];
@@ -23,6 +28,7 @@ export const DEFAULTS: Readonly<Settings> = {
   textSize: 11,
   excludeLanguages: ['markdown', 'typst'],
   rendering: 'automatic',
+  background: 'transparent',
 };
 
 export const MIN_TEXT_SIZE = 4;
@@ -93,6 +99,12 @@ export function validateSettings(read: (key: keyof Settings) => unknown): Valida
     problems.push(`${name('rendering')} must be "automatic" or "manual", not ${JSON.stringify(rendering)}. Using "automatic".`);
   }
 
+  const background = read('background') ?? DEFAULTS.background;
+  const validBackground = BACKGROUNDS.includes(background as Background);
+  if (!validBackground) {
+    problems.push(`${name('background')} must be "transparent" or "opaque", not ${JSON.stringify(background)}. Using "transparent".`);
+  }
+
   return {
     settings: {
       typstPath: (validPath ? typstPath.trim() : '') || DEFAULTS.typstPath,
@@ -100,6 +112,7 @@ export function validateSettings(read: (key: keyof Settings) => unknown): Valida
       textSize,
       excludeLanguages,
       rendering: validRendering ? (rendering as Rendering) : DEFAULTS.rendering,
+      background: validBackground ? (background as Background) : DEFAULTS.background,
     },
     problems,
   };
