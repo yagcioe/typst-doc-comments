@@ -10,7 +10,7 @@ test('unset settings get their defaults', () => {
 });
 
 test('valid settings are kept', () => {
-  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'] };
+  const settings = { typstPath: ' /opt/typst ', preamble: '#let a = 1\n#let b = 2', textSize: 14, excludeLanguages: ['javascriptreact'], rendering: 'manual' };
   assert.deepEqual(validate(settings), { settings: { ...settings, typstPath: '/opt/typst' }, problems: [] });
   assert.equal(validate({ typstPath: '  ' }).settings.typstPath, 'typst');
 });
@@ -43,4 +43,11 @@ test('text sizes are kept within the declared range', () => {
   assert.equal(validate({ textSize: 1 }).settings.textSize, 4);
   assert.equal(validate({ textSize: Number.NaN }).settings.textSize, 11);
   assert.match(validate({ textSize: 1000 }).problems[0], /between 4 and 72\. Using 72/);
+});
+
+test('rendering is automatic unless set to manual', () => {
+  assert.equal(validate({ rendering: 'manual' }).settings.rendering, 'manual');
+  const { settings, problems } = validate({ rendering: 'never' });
+  assert.equal(settings.rendering, 'automatic');
+  assert.match(problems[0], /"typstDocComments\.rendering" must be "automatic" or "manual", not "never"/);
 });

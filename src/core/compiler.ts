@@ -120,6 +120,12 @@ export async function compile(typstPath: string, source: Source, root: string): 
 }
 
 const versions = new Map<string, Promise<Version | undefined>>();
+const known = new Map<string, Version>();
+
+/** The version of the Typst CLI if it has been read already, without running it. */
+export function knownVersion(typstPath: string): Version | undefined {
+  return known.get(typstPath);
+}
 
 /** Reads the version from the output of `typst --version`. */
 export function parseVersion(output: string): Version | undefined {
@@ -139,7 +145,10 @@ export function typstVersion(typstPath: string, root: string): Promise<Version |
         (error, stdout) => resolve(error ? undefined : parseVersion(stdout)));
     }));
     versions.set(typstPath, version);
-    void version.then((v) => { if (!v) versions.delete(typstPath); });
+    void version.then((v) => {
+      if (v) known.set(typstPath, v);
+      else versions.delete(typstPath);
+    });
   }
   return version;
 }

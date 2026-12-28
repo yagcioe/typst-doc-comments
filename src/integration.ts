@@ -86,7 +86,9 @@ export class HoverIntegration implements vscode.Disposable {
   constructor(
     private readonly render: (
       lines: string[], document: vscode.TextDocument, token: vscode.CancellationToken
-    ) => Promise<string>,
+    ) => Promise<{ markdown: string; missing: number; rendered: number }>,
+    /** A link that renders the snippets at a position, for when rendering is manual. */
+    private readonly renderLink: (uri: vscode.Uri, position: vscode.Position) => vscode.MarkdownString,
     private readonly findDocs: (
       document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken
     ) => Promise<string[][]>,
@@ -147,19 +149,27 @@ export class HoverIntegration implements vscode.Disposable {
     token: vscode.CancellationToken
   ): Promise<void> {
     const contents = hover.contents.filter((c) => c instanceof vscode.MarkdownString);
+    let missing = false;
     if (!server.rewritesDocs) {
       await Promise.all(contents.map(async (content) => {
         const lines = splitLines(content.value);
-        if (extractAll(lines).length) content.value = await this.render(lines, document, token);
+        if (!extractAll(lines).length) return;
+        const result = await this.render(lines, document, token);
+        if (result.rendered > 0) content.value = result.markdown;
+        missing ||= result.missing > 0;
       }));
-      return;
+    } else {
+      const docs = await this.findDocs(document, position, token);
+      const results = await Promise.all(docs.map((d) => this.render(d, document, token)));
+      missing = results.some((r) => r.missing > 0);
+      if (results.some((r) => r.rendered > 0)) {
+        const rendered = results.map((r) => r.markdown).join('\n\n---\n\n');
+        // The signature comes first, then a rule, then the documentation.
+        const content = contents.find((c) => SEPARATOR.test(c.value));
+        if (content) content.value = `${content.value.split(SEPARATOR, 1)[0]}\n\n---\n\n${rendered}`;
+        else hover.contents.push(new vscode.MarkdownString(rendered));
+      }
     }
-    const docs = await this.findDocs(document, position, token);
-    if (!docs.length) return;
-    const rendered = (await Promise.all(docs.map((d) => this.render(d, document, token)))).join('\n\n---\n\n');
-    // The signature comes first, then a rule, then the documentation.
-    const content = contents.find((c) => SEPARATOR.test(c.value));
-    if (content) content.value = `${content.value.split(SEPARATOR, 1)[0]}\n\n---\n\n${rendered}`;
-    else hover.contents.push(new vscode.MarkdownString(rendered));
+    if (missing) hover.contents.push(this.renderLink(document.uri, position));
   }
 }

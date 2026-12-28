@@ -10,13 +10,19 @@ export interface Settings {
   preamble: string;
   textSize: number;
   excludeLanguages: string[];
+  /** Whether hovers compile snippets, or only the command "Render Typst at Cursor" does. */
+  rendering: Rendering;
 }
+
+export type Rendering = 'automatic' | 'manual';
+const RENDERINGS: readonly Rendering[] = ['automatic', 'manual'];
 
 export const DEFAULTS: Readonly<Settings> = {
   typstPath: 'typst',
   preamble: '',
   textSize: 11,
   excludeLanguages: ['markdown', 'typst'],
+  rendering: 'automatic',
 };
 
 export const MIN_TEXT_SIZE = 4;
@@ -81,12 +87,19 @@ export function validateSettings(read: (key: keyof Settings) => unknown): Valida
     }
   }
 
+  const rendering = read('rendering') ?? DEFAULTS.rendering;
+  const validRendering = RENDERINGS.includes(rendering as Rendering);
+  if (!validRendering) {
+    problems.push(`${name('rendering')} must be "automatic" or "manual", not ${JSON.stringify(rendering)}. Using "automatic".`);
+  }
+
   return {
     settings: {
       typstPath: (validPath ? typstPath.trim() : '') || DEFAULTS.typstPath,
       preamble: validPreamble ? preamble : DEFAULTS.preamble,
       textSize,
       excludeLanguages,
+      rendering: validRendering ? (rendering as Rendering) : DEFAULTS.rendering,
     },
     problems,
   };

@@ -4,6 +4,10 @@ export class PromiseCache<T> {
 
   constructor(readonly capacity: number) {}
 
+  has(key: string): boolean {
+    return this.entries.has(key);
+  }
+
   clear(): void {
     this.entries.clear();
   }

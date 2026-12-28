@@ -63,11 +63,17 @@ This uses the server that comes with Tinymist, in a process of its own that star
 | `typstDocComments.preamble` | empty | Code placed before every snippet, such as shared `#let` definitions |
 | `typstDocComments.textSize` | `11` | Text size in points |
 | `typstDocComments.excludeLanguages` | `["markdown", "typst"]` | Languages without Typst hovers |
+| `typstDocComments.rendering` | `automatic` | `manual`: hovers show the documentation as written, with a link to render it. User settings only. |
+
+## Manual rendering
+
+By default, hovering renders snippets with the Typst CLI, which downloads packages from Typst Universe on first use, and Tinymist starts for files with `typst_render` blocks. To decide yourself when Typst runs, for example on a metered connection, set `typstDocComments.rendering` to `manual` in your user settings. Hovers then show the documentation as written and images rendered before, with a "Render Typst" link; the command "Render Typst at Cursor" does the same. Tinymist is not started, so there are no suggestions in Typst blocks. Workspace Trust applies as before.
 
 ## Commands
 
 | Command | |
 | --- | --- |
+| Typst Doc Comments: Render Typst at Cursor | Renders the snippet or the documentation under the cursor and shows the hover. Rendering may download packages. |
 | Typst Doc Comments: Clear Image Cache | Deletes rendered images. Small images are kept in memory and written to disk only when a hover has no room for them; files older than a week are deleted at startup. |
 
 ## Limitations

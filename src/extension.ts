@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { splitLines, findSnippetAt, extractAll, findDoc, replaceSnippets, type Snippet } from './core/parser';
-import { TypstError, buildSource, compile, hash, typstVersion } from './core/compiler';
+import { TypstError, buildSource, compile, hash, knownVersion, typstVersion } from './core/compiler';
 import { PromiseCache } from './core/cache';
 import { Cancelled, JobQueue } from './core/queue';
 import { getSettings, isEnabled, type Settings } from './config';
@@ -21,6 +21,25 @@ interface Image {
   /** URI of the image file, once it has been written. */
   file?: Promise<string> | undefined;
 }
+
+/** How to render. */
+interface RenderOptions {
+  token?: vscode.CancellationToken | undefined;
+  /** Requested with the command, so it compiles even when rendering is manual. */
+  explicit?: boolean | undefined;
+}
+
+/** Documentation with its snippets replaced by images. */
+interface RenderedDoc {
+  markdown: string;
+  /** Number of snippets left as source because rendering is manual. */
+  missing: number;
+  /** Number of snippets replaced by an image or an error. */
+  rendered: number;
+}
+
+/** Thrown for a snippet that was not rendered before, when rendering is manual. */
+class NotRendered extends Error {}
 
 const CACHE_SIZE = 200;
 // VS Code cuts hover Markdown at about 100,000 characters.
@@ -42,34 +61,45 @@ class Renderer {
     this.images = path.join(storage, 'images');
   }
 
-  /** A snippet on its own. */
-  async render(snippet: Snippet, settings: Settings, token?: vscode.CancellationToken): Promise<vscode.MarkdownString> {
+  /** A snippet on its own. Undefined if it was not rendered because rendering is manual. */
+  async render(snippet: Snippet, settings: Settings, options: RenderOptions = {}): Promise<vscode.MarkdownString | undefined> {
     const markdown = new vscode.MarkdownString();
     try {
-      const image = await this.image(snippet, settings, false, token);
+      const image = await this.image(snippet, settings, false, options);
       markdown.appendMarkdown(`![Typst](${image.data ?? await this.file(image)})`);
     } catch (error) {
+      if (error instanceof NotRendered) return undefined;
       markdown.appendCodeblock(errorText(error), 'text');
     }
     return markdown;
   }
 
-  /** Markdown with its snippets replaced by images. */
-  async renderDoc(lines: readonly string[], settings: Settings, token?: vscode.CancellationToken): Promise<string> {
+  /**
+   * Markdown with its snippets replaced by images. When rendering is manual,
+   * snippets not rendered before stay as they are.
+   */
+  async renderDoc(lines: readonly string[], settings: Settings, options: RenderOptions = {}): Promise<RenderedDoc> {
     const snippets = extractAll(lines);
     const images = await Promise.all(snippets.map((snippet) =>
-      this.image(snippet, settings, snippet.inline, token).catch((error: unknown) => ({ error }))
+      this.image(snippet, settings, snippet.inline, options).catch((error: unknown) => ({ error }))
     ));
     let budget = MAX_INLINE_TOTAL;
-    const replacements = await Promise.all(images.map(async (image) => {
-      if ('error' in image) return `\`${errorText(image.error).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
+    let missing = 0;
+    const replacements = await Promise.all(images.map(async (image, i) => {
+      if ('error' in image) {
+        if (image.error instanceof NotRendered) {
+          missing++;
+          return source(lines, snippets[i]);
+        }
+        return `\`${errorText(image.error).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
+      }
       if (image.data && image.data.length <= budget) {
         budget -= image.data.length;
         return `![Typst](${image.data})`;
       }
       return `![Typst](${await this.file(image)})`;
     }));
-    return replaceSnippets(lines, snippets, replacements);
+    return { markdown: replaceSnippets(lines, snippets, replacements), missing, rendered: snippets.length - missing };
   }
 
   /**
@@ -78,16 +108,22 @@ class Renderer {
    * cancelled.
    * @param inline whether the image goes within a line of text
    */
-  async image(snippet: Snippet, settings: Settings, inline?: boolean, token?: vscode.CancellationToken): Promise<Image> {
+  async image(snippet: Snippet, settings: Settings, inline: boolean | undefined, options: RenderOptions): Promise<Image> {
     const { typstPath } = settings;
+    const { token } = options;
+    const compiles = settings.rendering === 'automatic' || options.explicit === true;
+    // When rendering is manual, not even `typst --version` runs before the command.
+    const version = compiles ? await typstVersion(typstPath, this.root) : knownVersion(typstPath);
+    if (!compiles && !version) throw new NotRendered();
     const source = buildSource(snippet, {
       textSize: settings.textSize,
       textColor: textColor(),
       preamble: settings.preamble,
       inline,
-      version: await typstVersion(typstPath, this.root),
+      version,
     });
     const key = hash(typstPath, source.source);
+    if (!compiles && !this.cache.has(key)) throw new NotRendered();
     for (let attempt = 0; ; attempt++) {
       const image = this.cache.get(key, () => this.queue.add(key, async () => {
         const svg = await compile(typstPath, source, this.root);
@@ -141,6 +177,22 @@ class Renderer {
   }
 }
 
+/** The Markdown of a snippet as written. */
+function source(lines: readonly string[], { inline, code, range: { start, end } }: Snippet): string {
+  if (inline) return `\`${code}\``;
+  return [(lines[start.line] ?? '').trimStart(), ...lines.slice(start.line + 1, end.line), (lines[end.line] ?? '').trimStart()].join('\n');
+}
+
+/** A link in a hover that renders the snippets at a position. */
+function renderLink(uri: vscode.Uri, position: vscode.Position): vscode.MarkdownString {
+  const args = encodeURIComponent(JSON.stringify([{ uri: uri.toString(), line: position.line, character: position.character }]));
+  const markdown = new vscode.MarkdownString(
+    `Typst is rendered on request. [Render Typst](command:typstDocComments.render?${args} "May download Typst packages")`
+  );
+  markdown.isTrusted = { enabledCommands: ['typstDocComments.render'] };
+  return markdown;
+}
+
 function errorText(error: unknown): string {
   if (!(error instanceof TypstError)) console.error('typst-doc-comments:', error);
   return `Typst: ${error instanceof Error ? error.message : error}`;
@@ -175,19 +227,44 @@ class TypstHoverProvider implements vscode.HoverProvider {
     if (snippet) {
       const { start, end } = snippet.range;
       const range = new vscode.Range(start.line, start.character, end.line, end.character);
+      const image = this.renderer.render(snippet, settings, { token }).then((r) => r ?? renderLink(document.uri, position));
       const context = this.intellisense.available ? this.intellisense.context(document, position) : undefined;
-      if (!context) return new vscode.Hover(await this.renderer.render(snippet, settings, token), range);
-      const [image, docs] = await Promise.all([this.renderer.render(snippet, settings, token), this.intellisense.hover(context)]);
+      if (!context) return new vscode.Hover(await image, range);
+      const [shown, docs] = await Promise.all([image, this.intellisense.hover(context)]);
       // VS Code asks again only outside the range, and each word has its own docs.
-      return new vscode.Hover([image, ...docs], document.getWordRangeAtPosition(position));
+      return new vscode.Hover([shown, ...docs], document.getWordRangeAtPosition(position));
     }
 
     const word = document.getWordRangeAtPosition(position);
     if (!word || this.integration.covers(document)) return undefined;
     const docs = await this.symbolDocs(document.uri, position, token);
     if (!docs.length || token.isCancellationRequested) return undefined;
-    const rendered = await Promise.all(docs.map((d) => this.renderer.renderDoc(d, settings, token)));
-    return new vscode.Hover(rendered.map((r) => new vscode.MarkdownString(r)), word);
+    const rendered = await Promise.all(docs.map((d) => this.renderer.renderDoc(d, settings, { token })));
+    // Unrendered documentation is already in the language server's hover.
+    const contents = rendered.filter((r) => r.rendered > 0).map((r) => new vscode.MarkdownString(r.markdown));
+    if (rendered.some((r) => r.missing > 0)) contents.push(renderLink(document.uri, position));
+    return new vscode.Hover(contents, word);
+  }
+
+  /**
+   * Renders the snippet or the symbol's documentation at a position, also when
+   * rendering is manual, so that the next hover there shows the images.
+   */
+  async renderAt(document: vscode.TextDocument, position: vscode.Position): Promise<void> {
+    const settings = getSettings(document);
+    const options = { explicit: true };
+    const snippet = findSnippetAt(splitLines(document.getText()), position);
+    if (snippet) {
+      await this.renderer.render(snippet, settings, options);
+      return;
+    }
+    const cancellation = new vscode.CancellationTokenSource();
+    try {
+      const docs = await this.symbolDocs(document.uri, position, cancellation.token);
+      await Promise.all(docs.map((d) => this.renderer.renderDoc(d, settings, options)));
+    } finally {
+      cancellation.dispose();
+    }
   }
 
   /** Documentation of a symbol, as Markdown, where it contains snippets. */
@@ -253,19 +330,37 @@ export function activate(context: vscode.ExtensionContext): void {
   void renderer.cleanUp();
   const intellisense = new Intellisense(renderer.root, context.globalState);
   const integration = new HoverIntegration(
-    (lines, document, token) => renderer.renderDoc(lines, getSettings(document), token),
+    (lines, document, token) => renderer.renderDoc(lines, getSettings(document), { token }),
+    renderLink,
     (document, position, token) => definitionDocs(document.uri, position, token),
     isEnabled
   );
   const selector = [{ scheme: 'file' }, { scheme: 'untitled' }];
+  const hovers = new TypstHoverProvider(renderer, intellisense, integration);
   context.subscriptions.push(
     intellisense,
     integration,
-    vscode.languages.registerHoverProvider(selector, new TypstHoverProvider(renderer, intellisense, integration)),
+    vscode.languages.registerHoverProvider(selector, hovers),
     vscode.languages.registerCompletionItemProvider(selector, intellisense),
     vscode.languages.registerSignatureHelpProvider(selector, intellisense, '(', ','),
     vscode.workspace.onDidChangeTextDocument((event) => void intellisense.onType(event)),
     vscode.window.onDidChangeActiveTextEditor((editor) => intellisense.prepare(editor?.document)),
+    vscode.commands.registerCommand('typstDocComments.render', async (target?: { uri: string; line: number; character: number }) => {
+      let editor = vscode.window.activeTextEditor;
+      if (target) {
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(target.uri));
+        editor = await vscode.window.showTextDocument(document);
+        const position = new vscode.Position(target.line, target.character);
+        editor.selection = new vscode.Selection(position, position);
+      }
+      if (!editor) return;
+      const { document, selection } = editor;
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: 'Rendering Typst' },
+        () => hovers.renderAt(document, selection.active)
+      );
+      await vscode.commands.executeCommand('editor.action.showHover');
+    }),
     vscode.commands.registerCommand('typstDocComments.clearImageCache', async () => {
       await renderer.clear();
       void vscode.window.showInformationMessage('Typst Doc Comments: Deleted the rendered images.');

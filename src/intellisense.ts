@@ -45,7 +45,7 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
 
   /** Starts the server ahead of time for documents that contain fences. */
   prepare(document: vscode.TextDocument | undefined): void {
-    if (document && /`{3,}\s*typst_render\b/.test(document.getText()) && isEnabled(document)) this.getClient();
+    if (document && /`{3,}\s*typst_render\b/.test(document.getText()) && active(document)) this.getClient();
   }
 
   private getClient(): TinymistClient | undefined {
@@ -65,7 +65,7 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
 
   /** The fence around a position, as a Typst document of its own. */
   context(document: vscode.TextDocument, position: vscode.Position): Context | undefined {
-    if (!isEnabled(document)) return undefined;
+    if (!active(document)) return undefined;
     // This runs while typing, so it looks only at lines a fence can span.
     const first = Math.max(0, position.line - MAX_LINES);
     const lines = splitLines(document.getText(new vscode.Range(first, 0, position.line + MAX_LINES + 1, 0)));
@@ -170,6 +170,11 @@ export class Intellisense implements vscode.CompletionItemProvider, vscode.Signa
     );
     if (choice === install) await vscode.commands.executeCommand('workbench.extensions.installExtension', TINYMIST);
   }
+}
+
+/** Whether Tinymist may run for a document: not when rendering is manual. */
+function active(document: vscode.TextDocument): boolean {
+  return isEnabled(document) && getSettings(document).rendering === 'automatic';
 }
 
 function toDocumentation(

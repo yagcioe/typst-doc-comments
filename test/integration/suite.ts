@@ -15,6 +15,38 @@ const { publisher, name } = JSON.parse(fs.readFileSync(path.join(repo, 'package.
 
 /** Tests that need no particular language server. */
 const general: Tests = {
+  async 'manual rendering: hovers offer a link, the command renders'() {
+    const config = vscode.workspace.getConfiguration('typstDocComments');
+    await config.update('rendering', 'manual', vscode.ConfigurationTarget.Global);
+    try {
+      const n = Date.now();
+      const document = await vscode.workspace.openTextDocument({
+        language: 'javascript',
+        content: `/** Doc \`$q_(${n})$\`. */\nfunction manual() {}\nmanual();\n// \`$r_(${n})$\``,
+      });
+      const all = async (line: number, character: number) =>
+        hover(document.uri, new vscode.Position(line, character));
+      const link = (contents: string[]) => contents.some((v) => v.includes('command:typstDocComments.render'));
+
+      // A snippet: only the link, and an image after the command.
+      const snippet = await all(3, 6);
+      assert.ok(link(snippet), JSON.stringify(snippet));
+      assert.deepEqual(ours(snippet), []);
+      await vscode.commands.executeCommand('typstDocComments.render', { uri: document.uri.toString(), line: 3, character: 6 });
+      assert.match(ours(await all(3, 6))[0] ?? '', /!\[Typst\]\(data:/);
+
+      // A symbol: the language server's hover and the link, then the image.
+      const symbol = await until(async () => { const r = await all(2, 2); return link(r) && r; }, 30_000);
+      assert.ok(symbol, 'no link over the call');
+      assert.deepEqual(ours(symbol), []);
+      await vscode.commands.executeCommand('typstDocComments.render', { uri: document.uri.toString(), line: 2, character: 2 });
+      const rendered = await all(2, 2);
+      assert.match(ours(rendered).join(), /Doc !\[Typst\]\(data:/);
+      assert.ok(!link(rendered));
+    } finally {
+      await config.update('rendering', undefined, vscode.ConfigurationTarget.Global);
+    }
+  },
   async 'small images stay in memory, large ones are written, the cache can be cleared'() {
     const images = path.join(env('TEST_PROFILE'), 'User', 'globalStorage', `${publisher}.${name}`.toLowerCase(), 'images');
     const files = () => (fs.existsSync(images) ? fs.readdirSync(images).length : 0);

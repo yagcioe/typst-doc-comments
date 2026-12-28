@@ -48,6 +48,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "typstDocComments.render",
+        "title": "Render Typst at Cursor",
+        "category": "Typst Doc Comments"
+      },
+      {
         "command": "typstDocComments.clearImageCache",
         "title": "Clear Image Cache",
         "category": "Typst Doc Comments"
@@ -365,6 +370,20 @@
           "minimum": 4,
           "maximum": 72,
           "description": "Text size of rendered snippets, in points."
+        },
+        "typstDocComments.rendering": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "manual"
+          ],
+          "enumDescriptions": [
+            "Hovers render snippets with the Typst CLI, and Tinymist starts for files with Typst blocks.",
+            "Hovers show the documentation as written, and images rendered before. The command \"Render Typst at Cursor\" renders, which may download packages. Tinymist is not started."
+          ],
+          "default": "automatic",
+          "scope": "application",
+          "description": "When Typst snippets are rendered. Can only be set in the user settings."
         },
         "typstDocComments.excludeLanguages": {
           "type": "array",
