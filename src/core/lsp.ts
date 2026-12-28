@@ -99,9 +99,29 @@ export class TinymistClient {
     this.last = this.ready.catch(() => {});
   }
 
+  /**
+   * Performs the handshake. If the server rejects it, the client is unusable:
+   * it stops the server, and queued and later requests fail with the server's
+   * error, so that the caller starts another client after its restart delay.
+   */
   async initialize(root: string, settleMs: number): Promise<unknown> {
+    let capabilities: unknown;
+    try {
+      ({ capabilities } = await this.handshake(root));
+    } catch (error) {
+      this.dispose(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+    this.notify('initialized', {});
+    // Only a warm-up: an error here does not make the client unusable.
+    await this.query('textDocument/completion', '#', { line: 0, character: 1 }).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+    return capabilities;
+  }
+
+  private handshake(root: string): Promise<{ capabilities: unknown }> {
     const rootUri = pathToFileURL(root).href;
-    const { capabilities } = await this.send<{ capabilities: unknown }>('initialize', {
+    return this.send<{ capabilities: unknown }>('initialize', {
       processId: process.pid,
       rootUri,
       workspaceFolders: [{ uri: rootUri, name: 'snippets' }],
@@ -124,10 +144,6 @@ export class TinymistClient {
         },
       },
     });
-    this.notify('initialized', {});
-    await this.query('textDocument/completion', '#', { line: 0, character: 1 });
-    await new Promise((resolve) => setTimeout(resolve, settleMs));
-    return capabilities;
   }
 
   /** Sends a request about a position in `text`, after the previous one. */
