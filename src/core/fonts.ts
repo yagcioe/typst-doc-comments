@@ -5,9 +5,9 @@
  */
 
 /** Families that Typst always has, used when none of the others is installed. */
-export const TYPST_TEXT_FONT = 'Libertinus Serif';
-export const TYPST_CODE_FONT = 'DejaVu Sans Mono';
-export const TYPST_MATH_FONT = 'New Computer Modern Math';
+const TYPST_TEXT_FONT = 'Libertinus Serif';
+const TYPST_CODE_FONT = 'DejaVu Sans Mono';
+const TYPST_MATH_FONT = 'New Computer Modern Math';
 
 /** The font of VS Code's user interface on each platform, as in its style sheets. */
 export function interfaceFonts(platform: NodeJS.Platform): string[] {

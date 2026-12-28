@@ -28,10 +28,10 @@ export const DEFAULTS: Readonly<Settings> = {
   fontFamily: '',
 };
 
-export const MIN_TEXT_SIZE = 4;
-export const MAX_TEXT_SIZE = 72;
+const MIN_TEXT_SIZE = 4;
+const MAX_TEXT_SIZE = 72;
 
-export interface Validated {
+interface Validated {
   settings: Settings;
   /** One message for each setting with an invalid value. */
   problems: string[];

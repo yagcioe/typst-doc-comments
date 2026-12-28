@@ -18,9 +18,8 @@ import { describe, excerpt, log } from './log';
 
 /**
  * A rendered snippet. A small one is kept in memory and written to a file only
- * when a hover has no room left for it; a large one is written at once. Up to
- * a size that fits in a hover, it stays in memory too, for Live Share guests,
- * who cannot read the host's files.
+ * when a hover has no room left for it; a large one is written at once, but
+ * stays in memory too while it fits in a hover, for Live Share guests.
  */
 interface Image {
   key: string;
@@ -34,7 +33,6 @@ interface Image {
   centered?: boolean | undefined;
 }
 
-/** How to render. */
 interface RenderOptions {
   token?: vscode.CancellationToken | undefined;
   /** Requested with the command, so it compiles even when rendering is manual. */
@@ -90,9 +88,9 @@ class Renderer {
   async render(snippet: Snippet, settings: Settings, options: RenderOptions = {}): Promise<vscode.MarkdownString | undefined> {
     const markdown = new vscode.MarkdownString();
     try {
-      const image = await this.image(snippet, settings, false, options);
-      const budget = { left: this.liveShare.isHosting ? MAX_HOSTED_TOTAL : MAX_INLINE_TOTAL };
-      markdown.appendMarkdown(markdownImage(altText(snippet.code), await this.source(image, budget)));
+      const hosting = await this.liveShare.isHosting();
+      const image = await this.image(snippet, settings, { inline: false, hosting }, options);
+      markdown.appendMarkdown(markdownImage(altText(snippet.code), await this.source(image, newBudget(hosting), hosting)));
     } catch (error) {
       if (error instanceof NotRendered) return undefined;
       markdown.appendCodeblock(this.errorText(error, snippet), 'text');
@@ -106,10 +104,11 @@ class Renderer {
    */
   async renderDoc(lines: readonly string[], settings: Settings, options: RenderOptions = {}): Promise<RenderedDoc> {
     const snippets = extractAll(lines);
+    const hosting = await this.liveShare.isHosting();
     const images = await Promise.all(snippets.map((snippet) =>
-      this.image(snippet, settings, snippet.inline, options).catch((error: unknown) => ({ error }))
+      this.image(snippet, settings, { inline: snippet.inline === true, hosting }, options).catch((error: unknown) => ({ error }))
     ));
-    const budget = { left: this.liveShare.isHosting ? MAX_HOSTED_TOTAL : MAX_INLINE_TOTAL };
+    const budget = newBudget(hosting);
     let missing = 0;
     let html = false;
     const replacements = await Promise.all(images.map(async (image, i) => {
@@ -120,7 +119,7 @@ class Renderer {
         }
         return `\`${this.errorText(image.error, snippets[i]).replace(/`/g, "'").replace(/\s+/g, ' ')}\``;
       }
-      const src = await this.source(image, budget);
+      const src = await this.source(image, budget, hosting);
       const alt = altText(snippets[i].code);
       if (!image.centered) return markdownImage(alt, src);
       html = true;
@@ -135,15 +134,17 @@ class Renderer {
    * queue, from which they are dropped if every hover that needs them has been
    * cancelled.
    * @param inline whether the image goes within a line of text
+   * @param hosting whether guests of a Live Share session see the image
    */
-  async image(snippet: Snippet, settings: Settings, inline: boolean | undefined, options: RenderOptions): Promise<Image> {
+  private async image(
+    snippet: Snippet, settings: Settings, { inline, hosting }: { inline: boolean; hosting: boolean }, options: RenderOptions
+  ): Promise<Image> {
     const { typstPath } = settings;
     const { token } = options;
     const compiles = settings.rendering === 'automatic' || options.explicit === true;
     // When rendering is manual, not even `typst --version` runs before the command.
     const version = compiles ? await this.version(typstPath) : knownVersion(typstPath);
     if (!compiles && !version) throw new NotRendered();
-    const hosting = await this.liveShare.hostingNow();
     const source = buildSource(snippet, {
       textSize: settings.textSize,
       textColor: textColor(),
@@ -186,9 +187,9 @@ class Renderer {
    * The source of an image in a hover: its data while the hover has room,
    * else its file. While hosting Live Share, larger images are embedded too.
    */
-  private async source(image: Image, budget: { left: number }): Promise<string> {
+  private async source(image: Image, budget: { left: number }, hosting: boolean): Promise<string> {
     const { data } = image;
-    const fits = data !== undefined && data.length <= budget.left && (this.liveShare.isHosting || image.size <= MAX_INLINE_SVG);
+    const fits = data !== undefined && data.length <= budget.left && (hosting || image.size <= MAX_INLINE_SVG);
     if (!fits) return this.file(image);
     budget.left -= data.length;
     return data;
@@ -247,6 +248,11 @@ class Renderer {
       }
     }
   }
+}
+
+/** Room for embedded images in one hover, in characters. */
+function newBudget(hosting: boolean): { left: number } {
+  return { left: hosting ? MAX_HOSTED_TOTAL : MAX_INLINE_TOTAL };
 }
 
 /** The Markdown of a snippet as written. */
@@ -424,9 +430,6 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     log,
     liveShare,
-    liveShare.onDidChangeHosting((hosting) => log.info(hosting
-      ? 'Hosting a Live Share session: images are embedded up to the hover limit, formulas within a line are Markdown images.'
-      : 'No longer hosting a Live Share session.')),
     vscode.commands.registerCommand('typstDocComments.showOutput', () => log.show()),
     intellisense,
     integration,
